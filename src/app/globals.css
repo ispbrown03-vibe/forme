@@ -1501,3 +1501,63 @@ body {
 .account-menu-item:focus-visible {
   background-color: var(--window-bg);
 }
+
+/* Onboarding Enhancements: Masculine/Feminine Selector + Color Swatches */
+.lean-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.lean-btn {
+  min-height: 38px;
+  padding: 6px 6px;
+  font-family: var(--font-grotesque);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background-color: var(--card-bg);
+  color: var(--ink-navy);
+  border: 1.5px solid var(--forme-red);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.lean-btn.is-selected,
+.lean-btn:hover {
+  background-color: var(--forme-red);
+  color: var(--crisp-white);
+}
+
+.tag-chip--swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.swatch-dot {
+  width: 11px;
+  height: 11px;
+  border: 1px solid rgba(10, 18, 64, 0.35);
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.tag-chip.is-selected .swatch-dot {
+  border-color: var(--crisp-white);
+}
+
+.onboarding-divider {
+  border-top: 1.5px solid var(--forme-red);
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.field-hint {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ink-navy-muted);
+}

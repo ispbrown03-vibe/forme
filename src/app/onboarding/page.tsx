@@ -15,6 +15,7 @@ export default async function OnboardingPage() {
   const profile = await getTasteProfile(user.id);
   return (
     <BoardOnboarding
+      initialName={user.name}
       initialProfile={profile}
       visionConfigured={isModelKeyConfigured()}
     />

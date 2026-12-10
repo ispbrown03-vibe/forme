@@ -4,9 +4,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import React, { useState } from "react";
 import { TAG_VOCABULARY } from "@/lib/fixtures";
-import type { BoardTagSummary, TasteProfile } from "@/lib/types";
+import type { BoardTagSummary, StyleLean, TasteProfile } from "@/lib/types";
 
 interface BoardOnboardingProps {
+  initialName: string;
   initialProfile: TasteProfile;
   visionConfigured: boolean;
 }
@@ -15,11 +16,41 @@ const MAX_FILES = 5;
 const MAX_BYTES = 5 * 1024 * 1024;
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
+const COLOR_SWATCHES: Record<string, string> = {
+  black: "#12151C",
+  navy: "#16234A",
+  "ink-blue": "#1F3B68",
+  charcoal: "#3C424D",
+  grey: "#8F96A3",
+  slate: "#6E7F9B",
+  white: "#F7F9FD",
+  cream: "#EAE4D7",
+  espresso: "#3E2B24",
+};
+
+const LEAN_OPTIONS: Array<{ value: StyleLean; label: string }> = [
+  { value: "feminine", label: "FEMININE" },
+  { value: "masculine", label: "MASCULINE" },
+  { value: "both", label: "BOTH / FLUID" },
+];
+
 export default function BoardOnboarding({
+  initialName,
   initialProfile,
   visionConfigured,
 }: BoardOnboardingProps) {
   const router = useRouter();
+  const [name, setName] = useState(initialName);
+  const [styleLean, setStyleLean] = useState<StyleLean>(
+    initialProfile.styleLean || ""
+  );
+  const [instagramInput, setInstagramInput] = useState(
+    (initialProfile.instagramLinks || []).join(", ")
+  );
+  const [pinterestUrl, setPinterestUrl] = useState(
+    initialProfile.pinterestUrl || ""
+  );
+
   const [files, setFiles] = useState<File[]>([]);
   const [summary, setSummary] = useState<BoardTagSummary>(
     initialProfile.boardSummary
@@ -55,14 +86,18 @@ export default function BoardOnboarding({
     }
 
     setFiles(chosen);
-    setStatusMsg(`${chosen.length} image${chosen.length === 1 ? "" : "s"} ready. Click "Analyze Board" to extract tags.`);
+    setStatusMsg(
+      `${chosen.length} image${chosen.length === 1 ? "" : "s"} ready. Click "Analyze Screenshots" to extract tags.`
+    );
   };
 
   const handleAnalyze = async () => {
     if (files.length === 0 || analyzing) return;
     setAnalyzing(true);
     setError(null);
-    setStatusMsg("Analyzing images in memory (uploads are discarded after extraction)...");
+    setStatusMsg(
+      "Analyzing screenshots in memory (uploads are discarded after extraction)..."
+    );
 
     try {
       const formData = new FormData();
@@ -84,9 +119,11 @@ export default function BoardOnboarding({
       setSummary(data.profile.boardSummary);
       setBoardStatus(data.profile.boardStatus);
       setFiles([]);
-      setStatusMsg("Board analyzed and raw images discarded. Review or adjust tags below.");
+      setStatusMsg(
+        "Screenshots analyzed and raw images discarded. Review your colors and tags below."
+      );
     } catch {
-      setError("Network error while analyzing board. Retry or skip to Discover.");
+      setError("Network error while analyzing screenshots. Retry or skip to Discover.");
       setStatusMsg(null);
     } finally {
       setAnalyzing(false);
@@ -103,18 +140,31 @@ export default function BoardOnboarding({
     });
   };
 
-  const handleSaveTags = async () => {
+  const handleSaveProfile = async () => {
     setSaving(true);
     setError(null);
+    const parsedInstagram = instagramInput
+      .split(/[\n,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 5);
+
     try {
       const res = await fetch("/api/onboarding/board", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "save-tags", summary }),
+        body: JSON.stringify({
+          action: "save-tags",
+          name: name.trim() || undefined,
+          styleLean,
+          instagramLinks: parsedInstagram,
+          pinterestUrl: pinterestUrl.trim(),
+          summary,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Could not save board tags.");
+        setError(data.error || "Could not save your style profile.");
         setSaving(false);
         return;
       }
@@ -122,7 +172,7 @@ export default function BoardOnboarding({
       router.push("/discover");
       router.refresh();
     } catch {
-      setError("Network error saving tags.");
+      setError("Network error saving style profile.");
       setSaving(false);
     }
   };
@@ -150,7 +200,7 @@ export default function BoardOnboarding({
         setSummary({ style: [], color: [], category: [], silhouette: [] });
         setBoardStatus("none");
         setFiles([]);
-        setStatusMsg("Board influence cleared. Your swipe history remains intact.");
+        setStatusMsg("Board tags cleared. Your swipe history remains intact.");
       }
     } finally {
       setSaving(false);
@@ -165,7 +215,10 @@ export default function BoardOnboarding({
 
   return (
     <div className="viewport-shell">
-      <main className="discovery-screen discovery-screen--scroll" aria-label="Pinterest board onboarding">
+      <main
+        className="discovery-screen discovery-screen--scroll"
+        aria-label="FORME style onboarding"
+      >
         <header className="site-bar">
           <Link href="/discover" className="wordmark">
             FORME/
@@ -175,135 +228,245 @@ export default function BoardOnboarding({
           </button>
         </header>
 
-      <div className="intro-strip">
-        <div>
-          <p className="section-num">(05) TASTE SEED</p>
-          <h1 className="headline">UPLOAD YOUR PINTEREST BOARD.</h1>
-        </div>
-      </div>
-
-      <section className="swipe-window">
-        <div className="window-bar">
-          <span className="window-brand">
-            <span className="sq-dot" aria-hidden="true" /> BOARD SCREENSHOTS
-          </span>
-          <span>{boardStatus === "analyzed" ? "ACTIVE" : "OPTIONAL"}</span>
+        <div className="intro-strip">
+          <div>
+            <p className="section-num">(01) STYLE PROFILE</p>
+            <h1 className="headline">TEACH FORME YOUR EYE.</h1>
+          </div>
         </div>
 
-        <div className="window-body" style={{ gap: 10 }}>
-          <p className="summary-copy">
-            Upload up to 5 screenshots of your Pinterest board or saved pin images (JPEG, PNG, or WebP, max 5 MB each). No Pinterest login required—images are processed in memory and discarded immediately after extracting tags.
-          </p>
-
-          {!visionConfigured && (
-            <div className="inline-notice" role="status">
-              <span>
-                Vision API key is not configured locally. You can still test file validation, pick tags manually below, or skip straight to swiping.
-              </span>
-            </div>
-          )}
-
-          {error && (
-            <div className="inline-notice inline-notice--error" role="alert">
-              <span>{error}</span>
-              {files.length > 0 && (
-                <button type="button" className="filter-clear-btn" onClick={handleAnalyze}>
-                  RETRY
-                </button>
-              )}
-            </div>
-          )}
-
-          {statusMsg && !error && (
-            <div className="inline-notice" role="status">
-              <span>{statusMsg}</span>
-            </div>
-          )}
-
-          <div className="field-group">
-            <label className="field-label" htmlFor="board-upload">
-              Board screenshots or pin images (1–5)
-            </label>
-            <input
-              id="board-upload"
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              multiple
-              onChange={onFileSelect}
-              className="forme-input"
-              style={{ paddingTop: 8, height: "auto", paddingBottom: 8 }}
-            />
+        <section className="swipe-window">
+          <div className="window-bar">
+            <span className="window-brand">
+              <span className="sq-dot" aria-hidden="true" /> ONBOARDING
+            </span>
+            <span>{boardStatus === "analyzed" ? "SAVED" : "OPTIONAL"}</span>
           </div>
 
-          {files.length > 0 && (
-            <button
-              type="button"
-              className="forme-btn forme-btn--solid"
-              disabled={analyzing}
-              onClick={handleAnalyze}
-            >
-              {analyzing ? "ANALYZING BOARD..." : `ANALYZE BOARD (${files.length}) →`}
-            </button>
-          )}
+          <div className="window-body" style={{ gap: 14 }}>
+            {error && (
+              <div className="inline-notice inline-notice--error" role="alert">
+                <span>{error}</span>
+                {files.length > 0 && (
+                  <button
+                    type="button"
+                    className="filter-clear-btn"
+                    onClick={handleAnalyze}
+                  >
+                    RETRY
+                  </button>
+                )}
+              </div>
+            )}
 
-          {/* Editable Normalized Tag Summary */}
-          <div style={{ borderTop: "1.5px solid var(--forme-red)", paddingTop: 10, display: "flex", flexDirection: "column", gap: 10 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span className="field-label">DETECTED / EDITABLE TAGS ({totalTags})</span>
-              {totalTags > 0 && (
+            {statusMsg && !error && (
+              <div className="inline-notice" role="status">
+                <span>{statusMsg}</span>
+              </div>
+            )}
+
+            {/* 1. Name */}
+            <div className="field-group">
+              <label className="field-label" htmlFor="onboarding-name">
+                01 · Your Name
+              </label>
+              <input
+                id="onboarding-name"
+                type="text"
+                className="forme-input"
+                placeholder="Isabella"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </div>
+
+            {/* 2. Masculine or Feminine Style */}
+            <div className="field-group">
+              <span className="field-label">02 · Style Direction</span>
+              <div className="lean-grid" role="group" aria-label="Masculine or feminine style">
+                {LEAN_OPTIONS.map((opt) => {
+                  const active = styleLean === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      className={`lean-btn ${active ? "is-selected" : ""}`}
+                      aria-pressed={active}
+                      onClick={() =>
+                        setStyleLean(active ? "" : opt.value)
+                      }
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 3. Colors */}
+            <div className="field-group">
+              <span className="field-label">
+                03 · Colors You Wear ({summary.color.length})
+              </span>
+              <div className="tag-grid">
+                {TAG_VOCABULARY.color.map((color) => {
+                  const selected = summary.color.includes(color);
+                  return (
+                    <button
+                      key={color}
+                      type="button"
+                      className={`tag-chip tag-chip--swatch ${selected ? "is-selected" : ""}`}
+                      aria-pressed={selected}
+                      onClick={() => toggleTag("color", color)}
+                    >
+                      <span
+                        className="swatch-dot"
+                        style={{ backgroundColor: COLOR_SWATCHES[color] || "#8F96A3" }}
+                        aria-hidden="true"
+                      />
+                      <span>{color.replace("-", " ")}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 4. Style Inspirations: Instagram + Pinterest Link + Screenshots */}
+            <div className="onboarding-divider">
+              <span className="field-label">04 · Style Inspirations</span>
+
+              <div className="field-group">
+                <label className="section-num" htmlFor="onboarding-ig">
+                  Instagram handles or links (optional)
+                </label>
+                <input
+                  id="onboarding-ig"
+                  type="text"
+                  className="forme-input"
+                  placeholder="@thefrankieshop, https://instagram.com/..."
+                  value={instagramInput}
+                  onChange={(e) => setInstagramInput(e.target.value)}
+                />
+                <p className="field-hint">
+                  Saved to your profile. Because Instagram blocks automated reading, upload screenshots below if you want AI tag extraction.
+                </p>
+              </div>
+
+              <div className="field-group">
+                <label className="section-num" htmlFor="onboarding-pin-url">
+                  Pinterest board link (optional)
+                </label>
+                <input
+                  id="onboarding-pin-url"
+                  type="url"
+                  className="forme-input"
+                  placeholder="https://pinterest.com/username/board-name"
+                  value={pinterestUrl}
+                  onChange={(e) => setPinterestUrl(e.target.value)}
+                />
+              </div>
+
+              <div className="field-group">
+                <label className="section-num" htmlFor="board-upload">
+                  Upload board screenshots or saved pins (up to 5 · JPEG, PNG, WebP · 5 MB max)
+                </label>
+                <input
+                  id="board-upload"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  multiple
+                  onChange={onFileSelect}
+                  className="forme-input"
+                  style={{ paddingTop: 8, height: "auto", paddingBottom: 8 }}
+                />
+                {!visionConfigured && (
+                  <p className="field-hint">
+                    Vision API key not connected locally yet—your links, colors, and tags below still save and rank your deck immediately.
+                  </p>
+                )}
+              </div>
+
+              {files.length > 0 && (
                 <button
                   type="button"
-                  className="filter-clear-btn"
-                  onClick={handleClearBoard}
-                  disabled={saving}
+                  className="forme-btn forme-btn--solid"
+                  disabled={analyzing}
+                  onClick={handleAnalyze}
                 >
-                  CLEAR BOARD
+                  {analyzing
+                    ? "ANALYZING SCREENSHOTS..."
+                    : `ANALYZE SCREENSHOTS (${files.length}) →`}
                 </button>
               )}
             </div>
 
-            {(["style", "color", "category", "silhouette"] as const).map((bucket) => (
-              <div key={bucket} className="field-group">
-                <span className="section-num">{bucket}</span>
-                <div className="tag-grid">
-                  {TAG_VOCABULARY[bucket].map((tag) => {
-                    const selected = summary[bucket].includes(tag);
-                    return (
-                      <button
-                        key={tag}
-                        type="button"
-                        className={`tag-chip ${selected ? "is-selected" : ""}`}
-                        onClick={() => toggleTag(bucket, tag)}
-                      >
-                        {tag}
-                      </button>
-                    );
-                  })}
-                </div>
+            {/* 5. Optional Fine-Tune Tags */}
+            <div className="onboarding-divider">
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                }}
+              >
+                <span className="field-label">
+                  05 · Style &amp; Silhouette Tags ({totalTags})
+                </span>
+                {totalTags > 0 && (
+                  <button
+                    type="button"
+                    className="filter-clear-btn"
+                    onClick={handleClearBoard}
+                    disabled={saving}
+                  >
+                    CLEAR TAGS
+                  </button>
+                )}
               </div>
-            ))}
-          </div>
 
-          <div className="summary-controls">
-            <button
-              type="button"
-              className="forme-btn forme-btn--outline"
-              onClick={handleSkip}
-            >
-              SKIP
-            </button>
-            <button
-              type="button"
-              className="forme-btn forme-btn--solid"
-              disabled={saving}
-              onClick={handleSaveTags}
-            >
-              {saving ? "SAVING..." : "SAVE & SWIPE →"}
-            </button>
+              {(["style", "category", "silhouette"] as const).map((bucket) => (
+                <div key={bucket} className="field-group">
+                  <span className="section-num">{bucket}</span>
+                  <div className="tag-grid">
+                    {TAG_VOCABULARY[bucket].map((tag) => {
+                      const selected = summary[bucket].includes(tag);
+                      return (
+                        <button
+                          key={tag}
+                          type="button"
+                          className={`tag-chip ${selected ? "is-selected" : ""}`}
+                          aria-pressed={selected}
+                          onClick={() => toggleTag(bucket, tag)}
+                        >
+                          {tag.replace("-", " ")}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="summary-controls">
+              <button
+                type="button"
+                className="forme-btn forme-btn--outline"
+                onClick={handleSkip}
+              >
+                SKIP
+              </button>
+              <button
+                type="button"
+                className="forme-btn forme-btn--solid"
+                disabled={saving}
+                onClick={handleSaveProfile}
+              >
+                {saving ? "SAVING..." : "SAVE & START SWIPING →"}
+              </button>
+            </div>
           </div>
-        </div>
-      </section>
-    </main>
+        </section>
+      </main>
     </div>
   );
 }

@@ -225,6 +225,22 @@ export async function updateUserPassword(userId: string, passwordHash: string): 
   }
 }
 
+export async function updateUserName(userId: string, name: string): Promise<void> {
+  const clean = name.trim();
+  if (!clean) return;
+  if (isNeonConfigured()) {
+    const pool = getPgPool();
+    await pool.query(`UPDATE users SET name = $1 WHERE id = $2`, [clean, userId]);
+    return;
+  }
+  const db = readLocalDb();
+  const u = db.users.find((x) => x.id === userId);
+  if (u) {
+    u.name = clean;
+    writeLocalDb(db);
+  }
+}
+
 export async function createSession(
   userId: string,
   tokenHash: string,
@@ -736,7 +752,7 @@ export async function getTasteProfile(userId: string): Promise<TasteProfile> {
   if (isNeonConfigured()) {
     const pool = getPgPool();
     const res = await pool.query(
-      `SELECT user_id, board_tags, board_summary, board_status, updated_at
+      `SELECT user_id, style_lean, instagram_links, pinterest_url, board_tags, board_summary, board_status, updated_at
        FROM taste_profiles WHERE user_id = $1`,
       [userId]
     );
@@ -744,6 +760,11 @@ export async function getTasteProfile(userId: string): Promise<TasteProfile> {
       const r = res.rows[0];
       return {
         userId: r.user_id,
+        styleLean: (r.style_lean as TasteProfile["styleLean"]) || "",
+        instagramLinks: Array.isArray(r.instagram_links)
+          ? r.instagram_links.map(String)
+          : [],
+        pinterestUrl: String(r.pinterest_url || ""),
         boardTags: (r.board_tags as Record<string, number>) || {},
         boardSummary: (r.board_summary as BoardTagSummary) || { ...EMPTY_SUMMARY },
         boardStatus: r.board_status as TasteProfile["boardStatus"],
@@ -752,6 +773,9 @@ export async function getTasteProfile(userId: string): Promise<TasteProfile> {
     }
     return {
       userId,
+      styleLean: "",
+      instagramLinks: [],
+      pinterestUrl: "",
       boardTags: {},
       boardSummary: { ...EMPTY_SUMMARY },
       boardStatus: "none",
@@ -760,35 +784,55 @@ export async function getTasteProfile(userId: string): Promise<TasteProfile> {
   }
 
   const db = readLocalDb();
-  return (
-    db.tasteProfiles[userId] ?? {
-      userId,
-      boardTags: {},
-      boardSummary: { ...EMPTY_SUMMARY },
-      boardStatus: "none",
-      updatedAt: new Date().toISOString(),
-    }
-  );
+  const existing = db.tasteProfiles[userId];
+  return existing
+    ? {
+        ...existing,
+        styleLean: existing.styleLean ?? "",
+        instagramLinks: Array.isArray(existing.instagramLinks)
+          ? existing.instagramLinks
+          : [],
+        pinterestUrl: existing.pinterestUrl ?? "",
+      }
+    : {
+        userId,
+        styleLean: "",
+        instagramLinks: [],
+        pinterestUrl: "",
+        boardTags: {},
+        boardSummary: { ...EMPTY_SUMMARY },
+        boardStatus: "none",
+        updatedAt: new Date().toISOString(),
+      };
 }
 
 export async function saveTasteProfile(profile: TasteProfile): Promise<TasteProfile> {
   const updated: TasteProfile = {
     ...profile,
+    styleLean: profile.styleLean ?? "",
+    instagramLinks: profile.instagramLinks ?? [],
+    pinterestUrl: profile.pinterestUrl ?? "",
     updatedAt: new Date().toISOString(),
   };
 
   if (isNeonConfigured()) {
     const pool = getPgPool();
     await pool.query(
-      `INSERT INTO taste_profiles (user_id, board_tags, board_summary, board_status, updated_at)
-       VALUES ($1, $2::jsonb, $3::jsonb, $4, $5)
+      `INSERT INTO taste_profiles (user_id, style_lean, instagram_links, pinterest_url, board_tags, board_summary, board_status, updated_at)
+       VALUES ($1, $2, $3::jsonb, $4, $5::jsonb, $6::jsonb, $7, $8)
        ON CONFLICT (user_id) DO UPDATE SET
+         style_lean = EXCLUDED.style_lean,
+         instagram_links = EXCLUDED.instagram_links,
+         pinterest_url = EXCLUDED.pinterest_url,
          board_tags = EXCLUDED.board_tags,
          board_summary = EXCLUDED.board_summary,
          board_status = EXCLUDED.board_status,
          updated_at = EXCLUDED.updated_at`,
       [
         updated.userId,
+        updated.styleLean,
+        JSON.stringify(updated.instagramLinks),
+        updated.pinterestUrl,
         JSON.stringify(updated.boardTags),
         JSON.stringify(updated.boardSummary),
         updated.boardStatus,

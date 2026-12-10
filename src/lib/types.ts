@@ -36,8 +36,13 @@ export interface BoardTagSummary {
   silhouette: string[];
 }
 
+export type StyleLean = "feminine" | "masculine" | "both" | "";
+
 export interface TasteProfile {
   userId: string;
+  styleLean: StyleLean;
+  instagramLinks: string[];
+  pinterestUrl: string;
   boardTags: Record<string, number>; // normalized tag -> 0..2
   boardSummary: BoardTagSummary;
   boardStatus: "none" | "skipped" | "analyzed";

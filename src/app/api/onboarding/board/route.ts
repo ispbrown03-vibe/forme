@@ -2,25 +2,66 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { analyzeBoardImages, isModelKeyConfigured, normalizeBoardSummary } from "@/lib/ai";
 import { getCurrentUser } from "@/lib/auth";
-import { getTasteProfile, saveTasteProfile } from "@/lib/store";
+import { getTasteProfile, saveTasteProfile, updateUserName } from "@/lib/store";
 
 const ALLOWED_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_FILES = 5;
 const MAX_BYTES = 5 * 1024 * 1024; // 5 MB
+
+const SummarySchema = z.object({
+  style: z.array(z.string()).default([]),
+  color: z.array(z.string()).default([]),
+  category: z.array(z.string()).default([]),
+  silhouette: z.array(z.string()).default([]),
+});
 
 const ActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("skip") }),
   z.object({ action: z.literal("clear") }),
   z.object({
     action: z.literal("save-tags"),
-    summary: z.object({
-      style: z.array(z.string()).default([]),
-      color: z.array(z.string()).default([]),
-      category: z.array(z.string()).default([]),
-      silhouette: z.array(z.string()).default([]),
-    }),
+    name: z.string().trim().min(1).max(80).optional(),
+    styleLean: z.enum(["feminine", "masculine", "both", ""]).optional(),
+    instagramLinks: z.array(z.string().trim().max(240)).max(5).optional(),
+    pinterestUrl: z.string().trim().max(300).optional(),
+    summary: SummarySchema,
   }),
 ]);
+
+function normalizeInstagramEntry(raw: string): string | null {
+  const s = raw.trim();
+  if (!s) return null;
+  if (s.startsWith("@")) {
+    const handle = s.slice(1).replace(/[^a-zA-Z0-9._]/g, "");
+    return handle ? `https://instagram.com/${handle}` : null;
+  }
+  if (/^[a-zA-Z0-9._]{2,30}$/.test(s)) {
+    return `https://instagram.com/${s}`;
+  }
+  try {
+    const url = new URL(s.startsWith("http") ? s : `https://${s}`);
+    if (url.protocol === "https:" || url.protocol === "http:") {
+      return url.toString();
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function normalizeOptionalUrl(raw?: string): string {
+  const s = (raw || "").trim();
+  if (!s) return "";
+  try {
+    const url = new URL(s.startsWith("http") ? s : `https://${s}`);
+    if (url.protocol === "https:" || url.protocol === "http:") {
+      return url.toString();
+    }
+  } catch {
+    return "";
+  }
+  return "";
+}
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -29,6 +70,7 @@ export async function GET() {
   }
   const profile = await getTasteProfile(user.id);
   return NextResponse.json({
+    user,
     profile,
     visionConfigured: isModelKeyConfigured(),
   });
@@ -42,16 +84,16 @@ export async function POST(request: Request) {
 
   const contentType = request.headers.get("content-type") || "";
 
-  // JSON control actions: skip, clear, or save edited tags
   if (contentType.includes("application/json")) {
     const body = await request.json().catch(() => null);
     const parsed = ActionSchema.safeParse(body);
     if (!parsed.success) {
-      return NextResponse.json({ error: "Invalid board action." }, { status: 400 });
+      return NextResponse.json({ error: "Invalid onboarding payload." }, { status: 400 });
     }
 
+    const existing = await getTasteProfile(user.id);
+
     if (parsed.data.action === "skip") {
-      const existing = await getTasteProfile(user.id);
       const saved = await saveTasteProfile({
         ...existing,
         boardStatus: existing.boardStatus === "analyzed" ? "analyzed" : "skipped",
@@ -61,7 +103,7 @@ export async function POST(request: Request) {
 
     if (parsed.data.action === "clear") {
       const saved = await saveTasteProfile({
-        userId: user.id,
+        ...existing,
         boardTags: {},
         boardSummary: { style: [], color: [], category: [], silhouette: [] },
         boardStatus: "none",
@@ -70,12 +112,49 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, profile: saved });
     }
 
+    if (parsed.data.name) {
+      await updateUserName(user.id, parsed.data.name);
+    }
+
+    const styleLean = parsed.data.styleLean ?? existing.styleLean;
+    const instagramLinks =
+      parsed.data.instagramLinks !== undefined
+        ? parsed.data.instagramLinks
+            .map(normalizeInstagramEntry)
+            .filter((v): v is string => Boolean(v))
+        : existing.instagramLinks;
+    const pinterestUrl =
+      parsed.data.pinterestUrl !== undefined
+        ? normalizeOptionalUrl(parsed.data.pinterestUrl)
+        : existing.pinterestUrl;
+
     const { summary, boardTags } = normalizeBoardSummary(parsed.data.summary);
+
+    // Subtle affinity nudge from masculine/feminine style lean using existing catalog vocabulary
+    if (styleLean === "masculine") {
+      boardTags["tailored"] = Math.max(boardTags["tailored"] ?? 0, 1.5);
+      boardTags["boxy"] = Math.max(boardTags["boxy"] ?? 0, 1.5);
+      boardTags["workwear"] = Math.max(boardTags["workwear"] ?? 0, 1);
+    } else if (styleLean === "feminine") {
+      boardTags["evening"] = Math.max(boardTags["evening"] ?? 0, 1.5);
+      boardTags["column"] = Math.max(boardTags["column"] ?? 0, 1.5);
+      boardTags["editorial"] = Math.max(boardTags["editorial"] ?? 0, 1);
+    }
+
+    const hasSignal =
+      Object.keys(boardTags).length > 0 ||
+      Boolean(styleLean) ||
+      instagramLinks.length > 0 ||
+      Boolean(pinterestUrl);
+
     const saved = await saveTasteProfile({
       userId: user.id,
+      styleLean,
+      instagramLinks,
+      pinterestUrl,
       boardTags,
       boardSummary: summary,
-      boardStatus: Object.keys(boardTags).length > 0 ? "analyzed" : "none",
+      boardStatus: hasSignal ? "analyzed" : "none",
       updatedAt: new Date().toISOString(),
     });
     return NextResponse.json({ ok: true, profile: saved });
@@ -85,6 +164,7 @@ export async function POST(request: Request) {
   if (contentType.includes("multipart/form-data")) {
     const buffers: Array<{ mimeType: string; buffer: Buffer }> = [];
     try {
+      const existing = await getTasteProfile(user.id);
       const formData = await request.formData();
       const files = formData
         .getAll("images")
@@ -129,6 +209,7 @@ export async function POST(request: Request) {
 
       const analyzed = await analyzeBoardImages(buffers);
       const saved = await saveTasteProfile({
+        ...existing,
         userId: user.id,
         boardTags: analyzed.boardTags,
         boardSummary: analyzed.summary,
@@ -147,7 +228,7 @@ export async function POST(request: Request) {
         return NextResponse.json(
           {
             error:
-              "Vision model key is not configured on this server yet. You can select your style tags manually below or skip straight to swiping.",
+              "Vision model key is not configured on this server yet. Pick your colors and style preferences below or skip straight to swiping.",
             code,
           },
           { status: 503 }
@@ -156,7 +237,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            "Board analysis could not complete right now. Your uploaded images were discarded. Retry, pick tags manually, or skip to Discover.",
+            "Board analysis could not complete right now. Uploaded images were discarded. Retry, pick preferences below, or skip to Discover.",
           code,
         },
         { status: 502 }
