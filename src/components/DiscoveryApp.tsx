@@ -720,17 +720,6 @@ export default function DiscoveryApp({
                 </button>
                 {menuOpen && (
                   <div className="account-menu-panel" role="menu">
-                    <button
-                      type="button"
-                      className="account-menu-item"
-                      role="menuitem"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        setLookDrawerOpen(true);
-                      }}
-                    >
-                      SHOP A LOOK
-                    </button>
                     <Link
                       href="/onboarding"
                       className="account-menu-item"
@@ -797,13 +786,13 @@ export default function DiscoveryApp({
         </span>
       </div>
 
-      {/* Stylist Request Bar + Inline Shop a Look Toggle */}
+      {/* Stylist Request Bar (Shop a Look on hold until Discover is finished) */}
       <form className="stylist-bar" onSubmit={handleStylistSearch} role="search">
         <input
           type="search"
           className="stylist-input"
           aria-label="Ask AI stylist"
-          placeholder='Ask stylist: "black going-out pants under $150"'
+          placeholder='Ask stylist: "black pants under $200"'
           value={stylistQuery}
           onChange={(e) => setStylistQuery(e.target.value)}
         />
@@ -813,15 +802,6 @@ export default function DiscoveryApp({
           disabled={stylistLoading || stylistQuery.trim().length < 2}
         >
           {stylistLoading ? "..." : "ASK"}
-        </button>
-        <button
-          type="button"
-          className={`forme-btn ${lookDrawerOpen || lookSession ? "forme-btn--solid" : "forme-btn--outline"}`}
-          style={{ minHeight: 34, padding: "0 9px", fontSize: 10 }}
-          onClick={() => setLookDrawerOpen((o) => !o)}
-          aria-expanded={lookDrawerOpen}
-        >
-          LOOK
         </button>
       </form>
 

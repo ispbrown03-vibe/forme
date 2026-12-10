@@ -140,7 +140,8 @@ export default function BoardOnboarding({
       setBoardStatus(data.profile.boardStatus);
       setFiles([]);
       setStatusMsg(
-        "Screenshots analyzed and raw images discarded. Review your colors and tags below."
+        data.warning ||
+          "Screenshots analyzed and raw images discarded. Review your colors and tags below."
       );
     } catch {
       setError("Network error while analyzing screenshots. Retry or skip to Discover.");

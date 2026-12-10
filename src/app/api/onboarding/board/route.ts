@@ -238,6 +238,7 @@ export async function POST(request: Request) {
       return NextResponse.json({
         ok: true,
         provider: analyzed.provider,
+        warning: analyzed.warning,
         profile: saved,
       });
     } catch (err) {
