@@ -57,6 +57,7 @@ export default function DiscoveryApp({
     requestId: string;
   } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState<boolean>(false);
 
   // Loop 06 Stylist Search state
   const [stylistQuery, setStylistQuery] = useState<string>("");
@@ -405,14 +406,14 @@ export default function DiscoveryApp({
     <main className="discovery-screen" aria-label="FORME mobile clothing discovery">
       {/* Top Brand & Navigation Bar */}
       <header className="site-bar">
-        <Link href="/" className="wordmark">
+        <Link href={user ? "/discover" : "/"} className="wordmark">
           FORME/
         </Link>
         <nav className="site-nav" aria-label="Primary">
           {user ? (
             <>
-              <Link href="/onboarding" className="nav-link">
-                {initialBoardStatus === "analyzed" ? "BOARD ✓" : "BOARD"}
+              <Link href="/discover" className="nav-link" aria-current="page">
+                DISCOVER
               </Link>
               <Link
                 href="/saved"
@@ -420,9 +421,47 @@ export default function DiscoveryApp({
               >
                 SAVED {savedCount}
               </Link>
-              <button type="button" onClick={handleLogout} className="nav-link">
-                OUT
-              </button>
+              <div className="account-menu-wrap">
+                <button
+                  type="button"
+                  className="nav-link"
+                  aria-expanded={menuOpen}
+                  aria-haspopup="menu"
+                  onClick={() => setMenuOpen((o) => !o)}
+                >
+                  MENU {menuOpen ? "▴" : "▾"}
+                </button>
+                {menuOpen && (
+                  <div className="account-menu-panel" role="menu">
+                    <Link
+                      href="/onboarding"
+                      className="account-menu-item"
+                      role="menuitem"
+                      onClick={() => setMenuOpen(false)}
+                    >
+                      {initialBoardStatus === "analyzed"
+                        ? "PINTEREST BOARD ✓"
+                        : "PINTEREST BOARD"}
+                    </Link>
+                    <Link
+                      href="/"
+                      className="account-menu-item"
+                      role="menuitem"
+                      onClick={() => setMenuOpen(false)}
+                    >
+                      HOMEPAGE
+                    </Link>
+                    <button
+                      type="button"
+                      className="account-menu-item"
+                      role="menuitem"
+                      onClick={handleLogout}
+                    >
+                      SIGN OUT
+                    </button>
+                  </div>
+                )}
+              </div>
             </>
           ) : (
             <>
@@ -430,7 +469,7 @@ export default function DiscoveryApp({
                 LIKED {savedCount}
               </span>
               <Link href="/login" className="nav-link">
-                LOG IN
+                SIGN IN
               </Link>
               <Link href="/signup" className="saved-box">
                 SIGN UP

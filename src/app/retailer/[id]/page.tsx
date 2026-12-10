@@ -15,13 +15,14 @@ export default async function LocalRetailerPage({
   if (!item) notFound();
 
   return (
-    <main className="discovery-screen discovery-screen--scroll" aria-label="Fixture retailer preview">
-      <header className="site-bar" style={{ marginBottom: 12 }}>
-        <Link href="/" className="wordmark">
-          FORME/
-        </Link>
-        <span className="saved-box">FIXTURE RETAILER STUB</span>
-      </header>
+    <div className="viewport-shell">
+      <main className="discovery-screen discovery-screen--scroll" aria-label="Fixture retailer preview">
+        <header className="site-bar" style={{ marginBottom: 12 }}>
+          <Link href="/discover" className="wordmark">
+            FORME/
+          </Link>
+          <span className="saved-box">FIXTURE RETAILER STUB</span>
+        </header>
 
       <section className="swipe-window">
         <div className="window-bar">
@@ -49,11 +50,12 @@ export default async function LocalRetailerPage({
           <p className="summary-copy">
             Local fixture destination for Loop 01 testing. Live imported catalog rows link directly to their retailer product URLs.
           </p>
-          <Link href="/" className="forme-btn forme-btn--solid">
+          <Link href="/discover" className="forme-btn forme-btn--solid">
             ← BACK TO FORME DISCOVERY
           </Link>
         </div>
       </section>
     </main>
+    </div>
   );
 }

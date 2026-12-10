@@ -2,8 +2,9 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "FORME/ — Swipe Discovery",
-  description: "Independent-label clothing discovery. Swipe right on your style.",
+  title: "FORME/ — Dressed by Logic",
+  description:
+    "Independent-label clothing discovery. Swipe right on what you love, left on what you don't.",
 };
 
 export const viewport: Viewport = {
@@ -32,7 +33,7 @@ export default function RootLayout({
           </filter>
           <rect width="100%" height="100%" filter="url(#forme-grain)" />
         </svg>
-        <div className="viewport-shell">{children}</div>
+        {children}
       </body>
     </html>
   );

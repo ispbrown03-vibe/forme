@@ -7,6 +7,27 @@ const ForgotSchema = z.object({
   email: z.string().trim().email("Enter a valid email address."),
 });
 
+async function sendRecoveryEmailViaResend(to: string, resetUrl: string): Promise<boolean> {
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) return false;
+  const from = process.env.EMAIL_FROM || "FORME <onboarding@resend.dev>";
+
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      from,
+      to: [to],
+      subject: "Reset your FORME password",
+      text: `Reset your FORME password using this single-use link (valid for 30 minutes):\n\n${resetUrl}\n\nIf you did not request this, you can safely ignore this email.`,
+    }),
+  });
+  return res.ok;
+}
+
 export async function POST(request: Request) {
   try {
     const body = await request.json();
@@ -20,11 +41,12 @@ export async function POST(request: Request) {
 
     const user = await findUserByEmail(parsed.data.email);
     let localPreviewResetUrl: string | undefined;
+    let emailDelivered = false;
 
     if (user) {
       const rawToken = generateRawToken();
       const tokenHash = hashToken(rawToken);
-      const expiresAt = new Date(Date.now() + 1000 * 60 * 30); // 30 minutes
+      const expiresAt = new Date(Date.now() + 1000 * 60 * 30);
       await createPasswordResetToken(user.id, tokenHash, expiresAt);
 
       const baseUrl =
@@ -33,16 +55,19 @@ export async function POST(request: Request) {
         "http://127.0.0.1:3000";
       const resetUrl = `${baseUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
 
-      // In local pilot mode without SMTP, expose the recovery URL cleanly for testing
-      if (!process.env.SMTP_HOST) {
+      if (process.env.RESEND_API_KEY) {
+        emailDelivered = await sendRecoveryEmailViaResend(user.email, resetUrl);
+      } else {
         localPreviewResetUrl = resetUrl;
       }
     }
 
     return NextResponse.json({
       ok: true,
-      message:
-        "If an account exists for that email, a single-use password reset link is ready (valid for 30 minutes).",
+      emailDelivered,
+      message: process.env.RESEND_API_KEY
+        ? "If an account exists for that email, we sent a single-use password reset link valid for 30 minutes."
+        : "Local mode (no email provider configured): single-use recovery link is ready below (valid for 30 minutes).",
       localPreviewResetUrl,
     });
   } catch {

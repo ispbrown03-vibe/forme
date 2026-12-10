@@ -7,7 +7,7 @@ import React, { Suspense, useState } from "react";
 function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
-  const nextPath = params.get("next") || "/";
+  const nextPath = params.get("next") || "/discover";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -29,7 +29,7 @@ function LoginForm() {
         setLoading(false);
         return;
       }
-      router.push(nextPath.startsWith("/") ? nextPath : "/");
+      router.push(nextPath.startsWith("/") ? nextPath : "/discover");
       router.refresh();
     } catch {
       setError("Network error while signing in. Please try again.");
@@ -38,7 +38,8 @@ function LoginForm() {
   };
 
   return (
-    <main className="discovery-screen discovery-screen--scroll" aria-label="Sign in to FORME">
+    <div className="viewport-shell">
+      <main className="discovery-screen discovery-screen--scroll" aria-label="Sign in to FORME">
       <header className="site-bar">
         <Link href="/" className="wordmark">
           FORME/
@@ -130,6 +131,7 @@ function LoginForm() {
         </div>
       </section>
     </main>
+    </div>
   );
 }
 

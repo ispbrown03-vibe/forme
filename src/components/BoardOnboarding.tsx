@@ -119,7 +119,7 @@ export default function BoardOnboarding({
         return;
       }
       setBoardStatus(data.profile.boardStatus);
-      router.push("/");
+      router.push("/discover");
       router.refresh();
     } catch {
       setError("Network error saving tags.");
@@ -133,7 +133,7 @@ export default function BoardOnboarding({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "skip" }),
     });
-    router.push("/");
+    router.push("/discover");
     router.refresh();
   };
 
@@ -164,15 +164,16 @@ export default function BoardOnboarding({
     summary.silhouette.length;
 
   return (
-    <main className="discovery-screen discovery-screen--scroll" aria-label="Pinterest board onboarding">
-      <header className="site-bar">
-        <Link href="/" className="wordmark">
-          FORME/
-        </Link>
-        <button type="button" onClick={handleSkip} className="saved-box">
-          SKIP →
-        </button>
-      </header>
+    <div className="viewport-shell">
+      <main className="discovery-screen discovery-screen--scroll" aria-label="Pinterest board onboarding">
+        <header className="site-bar">
+          <Link href="/discover" className="wordmark">
+            FORME/
+          </Link>
+          <button type="button" onClick={handleSkip} className="saved-box">
+            SKIP →
+          </button>
+        </header>
 
       <div className="intro-strip">
         <div>
@@ -303,5 +304,6 @@ export default function BoardOnboarding({
         </div>
       </section>
     </main>
+    </div>
   );
 }

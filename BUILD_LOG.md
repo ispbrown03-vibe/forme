@@ -21,3 +21,17 @@ Baseline checkpoint commit: `ef7eb96` (`checkpoint: approved static FORME discov
 - **Walkthrough polish applied:**
   - Truncated long retailer hostnames cleanly inside `.meta-right` (`min-width: 0`, ellipsis) so domains like `SHOP.DOVERSTREETMARKET.COM` never clip past the `390px` card border.
   - Fixed deck counter on empty stylist search results (`(00 / 00)` instead of `(01 / 00)`).
+
+---
+
+## Completion Pass — Public Homepage (`/`), `/discover` Split & Final Walkthrough
+- **Public Homepage (`/`):** Rebuilt `src/app/page.tsx` + `src/components/HomeSwipePreview.tsx` from `AI Stylist Hero (2).png` using 14 exported photographs (`public/assets/hero/hero-01..14.jpg`), responsive desktop (`1280 × 800`) and mobile (`390 × 844`) layouts, primary `"Find my style"` CTA (`/signup` when signed out, `/discover` when signed in), visible `"Sign in"` link (`/login`), and live interactive `(04) SWIPE` 3-card fixture teaser.
+- **Discover Route (`/discover`) & Mobile Navigation:** Moved Discover to `src/app/discover/page.tsx` with `DISCOVER`, `SAVED`, and `MENU ▾` (`PINTEREST BOARD`, `HOMEPAGE`, `SIGN OUT`) so signed-in users navigate straight to `/discover` without detouring through `/`.
+- **Recovery Email Support:** Wired zero-dependency Resend email delivery (`RESEND_API_KEY` + `EMAIL_FROM`) into `src/app/api/auth/forgot-password/route.ts` with transparent local fallback when unconfigured.
+- **Evidence & Screenshots:**
+  - `work/baselines/loop-01-homepage-desktop.png` (`1280 × 800`, host-verified)
+  - `work/baselines/loop-01-discover-mobile.png` (`390 × 844`, host-verified)
+  - Automated tests (`npm test`): **3/3 passed** (local).
+  - Production build (`npm run build`): **22/22 routes passed**.
+  - Uncoached browser walkthrough (`390 × 844` + `1280 × 800`): **Passed (local)** across `/` → `/signup` → `/onboarding` → `/discover` → Like/Pass/Undo → `/saved` persistence → stylist budget & empty-state search → signed-in `/` CTA → `SIGN OUT` → `/`.
+  - **Blocked on live credentials:** Neon `DATABASE_URL`, live email (`RESEND_API_KEY` / `NEON_AUTH_*`), live vision/stylist key (`GEMINI_API_KEY` or `OPENAI_API_KEY`), and owner's real multi-retailer pilot CSV + two contrasting Pinterest board screenshots.

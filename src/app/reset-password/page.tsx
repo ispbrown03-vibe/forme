@@ -38,7 +38,8 @@ function ResetForm() {
   };
 
   return (
-    <main className="discovery-screen discovery-screen--scroll" aria-label="Choose new password">
+    <div className="viewport-shell">
+      <main className="discovery-screen discovery-screen--scroll" aria-label="Choose new password">
       <header className="site-bar">
         <Link href="/" className="wordmark">
           FORME/
@@ -121,6 +122,7 @@ function ResetForm() {
         </div>
       </section>
     </main>
+    </div>
   );
 }
 

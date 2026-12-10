@@ -37,7 +37,8 @@ export default function SignupPage() {
   };
 
   return (
-    <main className="discovery-screen discovery-screen--scroll" aria-label="Create FORME account">
+    <div className="viewport-shell">
+      <main className="discovery-screen discovery-screen--scroll" aria-label="Create FORME account">
       <header className="site-bar">
         <Link href="/" className="wordmark">
           FORME/
@@ -133,16 +134,17 @@ export default function SignupPage() {
             </button>
           </form>
 
-          <div style={{ marginTop: "auto", paddingTop: 14, display: "flex", justifyContent: "space-between" }}>
+          <div style={{ marginTop: "auto", paddingTop: 14, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
             <Link href="/login" className="retailer-link">
-              ALREADY HAVE AN ACCOUNT? LOG IN
+              SIGN IN INSTEAD
             </Link>
-            <Link href="/" className="nav-link">
+            <Link href="/discover" className="nav-link">
               PREVIEW →
             </Link>
           </div>
         </div>
       </section>
     </main>
+    </div>
   );
 }

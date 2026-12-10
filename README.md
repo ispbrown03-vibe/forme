@@ -1,32 +1,35 @@
 # FORME MVP
 
-Mobile-first swipe clothing discovery built with one Next.js App Router application, one Postgres schema (Neon-ready), server-side sessions, operator CSV catalog import, deterministic taste ranking, and AI stylist filtered search.
+Mobile-first swipe clothing discovery with a public editorial homepage (`/`), signed-in Discover deck (`/discover`), Saved edit (`/saved`), Pinterest board onboarding (`/onboarding`), and AI stylist filtered search.
 
-## Setup & Commands
+## Start Local Preview
 
 ```bash
-# 1. Install dependencies
 npm install
-
-# 2. Configure environment (optional for local mode; required for live Neon / Vision / Stylist)
-cp .env.example .env.local
-
-# 3. Apply versioned database migrations (when DATABASE_URL is configured)
-npm run db:migrate
-
-# 4. Validate and import catalog CSV (dry-run then commit)
-npm run catalog:import -- --file data/catalog-sample.csv --dry-run
 npm run catalog:import -- --file data/catalog-sample.csv
-
-# 5. Run automated tests (CSV idempotency/rollback, ranking, diversity, budget filters)
-npm test
-
-# 6. Production build and start
 npm run build
 npm run start
 ```
 
-## Runtime Modes
-- **Live Neon Postgres mode:** Active automatically when `DATABASE_URL` is set in `.env.local`.
-- **Local pilot mode:** Active when `DATABASE_URL` is omitted, persisting transactional state in `data/local-dev-store.json` while keeping fixture rows (`isDemo: true`) strictly separated from imported catalog rows.
-- **Vision & Stylist AI:** Uses `GEMINI_API_KEY` or `OPENAI_API_KEY` server-side only. Uploaded Pinterest screenshots are processed in memory and zeroed/discarded in `finally` blocks. When no model key is set, board onboarding supports manual tag editing/skip and stylist search falls back to deterministic catalog filtering without inventing products.
+Open **http://127.0.0.1:3000/** (public homepage). Signed-out `"Find my style"` leads to `/signup` → `/onboarding` → `/discover`; signed-in `"Find my style"` leads straight to `/discover`.
+
+## Move to Live Private Pilot (Neon + Email + Vision/Stylist)
+
+1. Copy `.env.example` to `.env.local` and supply:
+   - `DATABASE_URL` — Neon Postgres connection string
+   - `AUTH_SECRET` — random 32-byte hex secret (`openssl rand -hex 32`)
+   - `RESEND_API_KEY` and `EMAIL_FROM` — live password recovery email delivery (or `NEON_AUTH_BASE_URL` / `NEON_AUTH_PROJECT_ID`)
+   - `GEMINI_API_KEY` or `OPENAI_API_KEY` — server-only vision (Pinterest board extraction) and stylist filter parsing
+   - `APP_URL` — base URL for recovery links (e.g. `http://127.0.0.1:3000`)
+2. Run database migrations and import your real multi-retailer CSV:
+   ```bash
+   npm run db:migrate
+   npm run catalog:import -- --file data/catalog-sample.csv --dry-run
+   npm run catalog:import -- --file data/catalog-sample.csv
+   ```
+3. Run tests and rebuild:
+   ```bash
+   npm test
+   npm run build
+   npm run start
+   ```

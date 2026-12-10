@@ -15,20 +15,21 @@ export default async function SavedPage() {
   const items = await listSavedProducts(user.id);
 
   return (
-    <main className="discovery-screen discovery-screen--scroll" aria-label="Saved pieces">
-      <header className="site-bar">
-        <Link href="/" className="wordmark">
-          FORME/
-        </Link>
-        <nav className="site-nav">
-          <Link href="/onboarding" className="nav-link">
-            BOARD
+    <div className="viewport-shell">
+      <main className="discovery-screen discovery-screen--scroll" aria-label="Saved pieces">
+        <header className="site-bar">
+          <Link href="/discover" className="wordmark">
+            FORME/
           </Link>
-          <Link href="/" className="saved-box">
-            ← DISCOVER
-          </Link>
-        </nav>
-      </header>
+          <nav className="site-nav">
+            <Link href="/discover" className="saved-box">
+              ← DISCOVER
+            </Link>
+            <Link href="/onboarding" className="nav-link">
+              BOARD
+            </Link>
+          </nav>
+        </header>
 
       <div className="intro-strip">
         <div>
@@ -54,7 +55,7 @@ export default async function SavedPage() {
                 YOU HAVE NOT LIKED ANY PIECES YET. SWIPE RIGHT OR TAP ♥ LIKE ON DISCOVER TO SAVE ITEMS HERE.
               </div>
               <Link
-                href="/"
+                href="/discover"
                 className="forme-btn forme-btn--solid"
                 style={{ marginTop: 14 }}
               >
@@ -97,7 +98,7 @@ export default async function SavedPage() {
               </ul>
 
               <div className="summary-controls" style={{ gridTemplateColumns: "1fr" }}>
-                <Link href="/" className="forme-btn forme-btn--solid">
+                <Link href="/discover" className="forme-btn forme-btn--solid">
                   ← CONTINUE SWIPING
                 </Link>
               </div>
@@ -106,5 +107,6 @@ export default async function SavedPage() {
         </div>
       </section>
     </main>
+    </div>
   );
 }

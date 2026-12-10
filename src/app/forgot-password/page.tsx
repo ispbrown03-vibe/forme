@@ -40,7 +40,8 @@ export default function ForgotPasswordPage() {
   };
 
   return (
-    <main className="discovery-screen discovery-screen--scroll" aria-label="Password recovery">
+    <div className="viewport-shell">
+      <main className="discovery-screen discovery-screen--scroll" aria-label="Password recovery">
       <header className="site-bar">
         <Link href="/" className="wordmark">
           FORME/
@@ -120,5 +121,6 @@ export default function ForgotPasswordPage() {
         </div>
       </section>
     </main>
+    </div>
   );
 }
