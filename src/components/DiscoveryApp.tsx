@@ -48,6 +48,7 @@ export default function DiscoveryApp({
 
   const [statusText, setStatusText] = useState<string>("SWIPE TO TEACH IT");
   const [exitDir, setExitDir] = useState<"like" | "pass" | null>(null);
+  const [savedPulse, setSavedPulse] = useState<boolean>(false);
   const [isBusy, setIsBusy] = useState<boolean>(false);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const [writeError, setWriteError] = useState<{
@@ -93,6 +94,11 @@ export default function DiscoveryApp({
 
   const canUndo = user ? Boolean(lastDecisionId) : guestHistory.length > 0;
 
+  const triggerSavedPulse = useCallback(() => {
+    setSavedPulse(true);
+    window.setTimeout(() => setSavedPulse(false), 260);
+  }, []);
+
   const commitSwipe = useCallback(
     async (
       decision: "like" | "pass",
@@ -112,6 +118,7 @@ export default function DiscoveryApp({
         setIsBusy(true);
         setExitDir(decision);
         setStatusText(decision === "like" ? "NOTED: LIKED →" : "NOTED: PASSED ←");
+        if (decision === "like") triggerSavedPulse();
         window.setTimeout(() => {
           setGuestHistory((prev) => [...prev, { product: target, decision }]);
           setDeck((prev) => prev.slice(1));
@@ -119,7 +126,7 @@ export default function DiscoveryApp({
           setExitDir(null);
           setDragDx(0);
           setIsBusy(false);
-        }, 190);
+        }, 210);
         return;
       }
 
@@ -156,6 +163,7 @@ export default function DiscoveryApp({
 
         setExitDir(decision);
         setStatusText(decision === "like" ? "NOTED: LIKED →" : "NOTED: PASSED ←");
+        if (decision === "like") triggerSavedPulse();
         window.setTimeout(() => {
           setSavedCount(data.savedCount);
           setLastDecisionId(data.lastDecisionId);
@@ -170,7 +178,7 @@ export default function DiscoveryApp({
           setExitDir(null);
           setDragDx(0);
           setIsBusy(false);
-        }, 190);
+        }, 210);
       } catch {
         setWriteError({
           message:
@@ -183,7 +191,7 @@ export default function DiscoveryApp({
         setIsBusy(false);
       }
     },
-    [activeCard, activeFilters, deck, isBusy, user]
+    [activeCard, activeFilters, deck, isBusy, triggerSavedPulse, user]
   );
 
   const handleUndo = useCallback(async () => {
@@ -417,7 +425,7 @@ export default function DiscoveryApp({
               </Link>
               <Link
                 href="/saved"
-                className={`saved-box ${savedCount > 0 ? "has-likes" : ""}`}
+                className={`saved-box ${savedCount > 0 ? "has-likes" : ""} ${savedPulse ? "is-pulsing" : ""}`}
               >
                 SAVED {savedCount}
               </Link>
@@ -465,7 +473,9 @@ export default function DiscoveryApp({
             </>
           ) : (
             <>
-              <span className={`saved-box ${savedCount > 0 ? "has-likes" : ""}`}>
+              <span
+                className={`saved-box ${savedCount > 0 ? "has-likes" : ""} ${savedPulse ? "is-pulsing" : ""}`}
+              >
                 LIKED {savedCount}
               </span>
               <Link href="/login" className="nav-link">

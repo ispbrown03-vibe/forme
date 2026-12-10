@@ -35,3 +35,17 @@ Baseline checkpoint commit: `ef7eb96` (`checkpoint: approved static FORME discov
   - Production build (`npm run build`): **22/22 routes passed**.
   - Uncoached browser walkthrough (`390 × 844` + `1280 × 800`): **Passed (local)** across `/` → `/signup` → `/onboarding` → `/discover` → Like/Pass/Undo → `/saved` persistence → stylist budget & empty-state search → signed-in `/` CTA → `SIGN OUT` → `/`.
   - **Blocked on live credentials:** Neon `DATABASE_URL`, live email (`RESEND_API_KEY` / `NEON_AUTH_*`), live vision/stylist key (`GEMINI_API_KEY` or `OPENAI_API_KEY`), and owner's real multi-retailer pilot CSV + two contrasting Pinterest board screenshots.
+
+---
+
+## Cropping & Motion Polish Pass
+- **Homepage framing & mobile hero:**
+  - Single-line header across `320px`, `390px`, and `1280px` (`white-space: nowrap`, full touch height).
+  - Mobile hero (`< 760px`) renders `DRESSED BY LOGIC.` above the `3:4` hero panels so corner city tags and look captions are never overlapped; desktop (`>= 760px`) preserves the overlapping editorial display treatment from `AI Stylist Hero (2).png` with `4 / 4.4` framing (`max-height: 590px`) keeping faces, collars, and coat tailoring fully visible.
+  - Matched every editorial frame to its image orientation: `1:1` for collar detail (`hero-03`), `contain` inside slate-matted `3:4` frames for the two `1456 × 1088` landscape photos in `(02)` (`hero-05-rack`, `hero-08-knits`), `3:4` portrait for the seated portrait in `(03)` (`hero-09-seated`), and `min-width: 0` across all grid items for clean `320px` fit.
+- **Discover short-screen scrolling & framing:**
+  - Removed fixed `100dvh` height lock on `.discovery-screen` so short screens (`320 × 568`) scroll naturally while keeping `.photo-frame` at its natural `3:4` portrait ratio (`max-height: 455px`) with brand, title, price, retailer link, and `UNDO / × PASS / ♥ LIKE` fully reachable.
+- **Subtle motion (`150–250ms`, `prefers-reduced-motion` respected):**
+  - Added `src/components/RevealOnView.tsx` (`220ms` fade + `8px` rise on homepage media while keeping CTAs immediately usable).
+  - Refined Discover swipe settle (`200ms` cubic-bezier) on canceled drag, directional exit (`210ms`) on confirmed swipe, and a `220ms` visual pulse on `SAVED` / `LIKED` after a Like.
+- **Verification:** `npm test` (`3/3`), `npm run build` (`22/22` routes), and browser inspection across `320 × 568`, `390 × 844`, and `1280 × 800` on `/` and `/discover`.
