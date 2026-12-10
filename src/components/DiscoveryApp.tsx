@@ -984,6 +984,7 @@ export default function DiscoveryApp({
                       </div>
                     ) : (
                       <img
+                        key={activeCard.id}
                         className="card-image"
                         src={activeCard.imageUrl}
                         alt={`${activeCard.brand} ${activeCard.name}`}

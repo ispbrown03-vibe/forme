@@ -26,6 +26,69 @@ function hasOpenAiKey(): boolean {
   return Boolean(process.env.OPENAI_API_KEY && process.env.OPENAI_API_KEY.trim());
 }
 
+function extractGeminiJsonText(data: unknown): string | undefined {
+  const parts = (
+    data as {
+      candidates?: Array<{
+        content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+      }>;
+    }
+  )?.candidates?.[0]?.content?.parts;
+  if (!Array.isArray(parts) || parts.length === 0) return undefined;
+  const nonThought = parts.find(
+    (p) => !p.thought && typeof p.text === "string" && p.text.trim().length > 0
+  );
+  const raw = nonThought?.text ?? parts[parts.length - 1]?.text;
+  if (!raw) return undefined;
+  return raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+}
+
+async function callGeminiJson(
+  preferredModel: string,
+  parts: Array<Record<string, unknown>>
+): Promise<string> {
+  const modelsToTry = Array.from(
+    new Set([preferredModel, "gemini-flash-latest", "gemini-3.5-flash-lite"])
+  );
+  let lastStatus = 500;
+
+  for (const model of modelsToTry) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+      model
+    )}:generateContent`;
+
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": process.env.GEMINI_API_KEY!.trim(),
+      },
+      body: JSON.stringify({
+        contents: [{ parts }],
+        generationConfig: { responseMimeType: "application/json" },
+      }),
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      const text = extractGeminiJsonText(data);
+      if (text) return text;
+      throw new Error("GEMINI_EMPTY_RESPONSE");
+    }
+
+    lastStatus = res.status;
+    if (res.status !== 503 && res.status !== 429 && res.status !== 404) {
+      throw new Error(`GEMINI_HTTP_${res.status}`);
+    }
+  }
+
+  throw new Error(`GEMINI_HTTP_${lastStatus}`);
+}
+
 export function isModelKeyConfigured(): boolean {
   return hasGeminiKey() || hasOpenAiKey();
 }
@@ -125,11 +188,7 @@ Return ONLY valid JSON with keys "style", "color", "category", "silhouette", eac
 
   try {
     if (hasGeminiKey()) {
-      const model = process.env.VISION_MODEL || "gemini-2.5-flash";
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-        model
-      )}:generateContent?key=${encodeURIComponent(process.env.GEMINI_API_KEY!)}`;
-
+      const model = process.env.VISION_MODEL || "gemini-3.5-flash-lite";
       const parts = [
         { text: prompt },
         ...images.map((img) => ({
@@ -140,20 +199,7 @@ Return ONLY valid JSON with keys "style", "color", "category", "silhouette", eac
         })),
       ];
 
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts }],
-          generationConfig: { responseMimeType: "application/json" },
-        }),
-      });
-      if (!res.ok) {
-        throw new Error(`VISION_PROVIDER_HTTP_${res.status}`);
-      }
-      const data = await res.json();
-      const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!text) throw new Error("VISION_EMPTY_RESPONSE");
+      const text = await callGeminiJson(model, parts);
       const parsed = VisionModelOutputSchema.parse(JSON.parse(text));
       const normalized = normalizeBoardSummary(parsed);
       return { ...normalized, provider: "gemini" };
@@ -318,21 +364,8 @@ Return ONLY valid JSON with keys: category (string|null), color (string|null), m
   try {
     let text: string | undefined;
     if (hasGeminiKey()) {
-      const model = process.env.STYLIST_MODEL || "gemini-2.5-flash";
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-        model
-      )}:generateContent?key=${encodeURIComponent(process.env.GEMINI_API_KEY!)}`;
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { responseMimeType: "application/json" },
-        }),
-      });
-      if (!res.ok) throw new Error(`STYLIST_HTTP_${res.status}`);
-      const data = await res.json();
-      text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      const model = process.env.STYLIST_MODEL || "gemini-3.5-flash-lite";
+      text = await callGeminiJson(model, [{ text: prompt }]);
     } else {
       const model = process.env.STYLIST_MODEL || "gpt-4o-mini";
       const res = await fetch("https://api.openai.com/v1/chat/completions", {
