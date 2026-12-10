@@ -6,8 +6,13 @@ import { getTasteProfile, listProducts, listUserSwipes } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
-export default async function DiscoverPage() {
-  const user = await getCurrentUser();
+export default async function DiscoverPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ mode?: string }>;
+}) {
+  const [user, params] = await Promise.all([getCurrentUser(), searchParams]);
+  const openLookInitially = params?.mode === "look";
 
   if (!user) {
     return (
@@ -20,6 +25,7 @@ export default async function DiscoverPage() {
           initialSavedCount={0}
           initialLastDecisionId={null}
           initialBoardStatus="none"
+          openLookInitially={openLookInitially}
         />
       </div>
     );
@@ -50,6 +56,7 @@ export default async function DiscoverPage() {
         initialSavedCount={savedCount}
         initialLastDecisionId={lastDecision?.id ?? null}
         initialBoardStatus={taste.boardStatus}
+        openLookInitially={openLookInitially}
       />
     </div>
   );

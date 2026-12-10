@@ -1,14 +1,5 @@
-import LookBuilder from "@/components/LookBuilder";
-import { isModelKeyConfigured } from "@/lib/ai";
-import { isNeonConfigured } from "@/lib/store";
+import { redirect } from "next/navigation";
 
-export const dynamic = "force-dynamic";
-
-export default function LookPage() {
-  return (
-    <LookBuilder
-      initialNeonConfigured={isNeonConfigured()}
-      initialVisionConfigured={isModelKeyConfigured()}
-    />
-  );
+export default function LookRedirectPage() {
+  redirect("/discover?mode=look");
 }

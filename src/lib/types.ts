@@ -41,6 +41,7 @@ export type StyleLean = "feminine" | "masculine" | "both" | "";
 export interface TasteProfile {
   userId: string;
   styleLean: StyleLean;
+  favoredBrands: string[];
   instagramLinks: string[];
   pinterestUrl: string;
   boardTags: Record<string, number>; // normalized tag -> 0..2

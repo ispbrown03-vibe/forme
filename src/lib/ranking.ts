@@ -16,6 +16,7 @@ export function distinctProductTags(product: Product): string[] {
   }
   if (product.category) set.add(product.category.trim().toLowerCase());
   if (product.color) set.add(product.color.trim().toLowerCase());
+  if (product.brand) set.add(`brand:${product.brand.trim().toLowerCase()}`);
   return Array.from(set);
 }
 

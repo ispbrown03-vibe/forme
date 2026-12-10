@@ -22,6 +22,7 @@ const ActionSchema = z.discriminatedUnion("action", [
     action: z.literal("save-tags"),
     name: z.string().trim().min(1).max(80).optional(),
     styleLean: z.enum(["feminine", "masculine", "both", ""]).optional(),
+    favoredBrands: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
     instagramLinks: z.array(z.string().trim().max(240)).max(5).optional(),
     pinterestUrl: z.string().trim().max(300).optional(),
     summary: SummarySchema,
@@ -117,6 +118,16 @@ export async function POST(request: Request) {
     }
 
     const styleLean = parsed.data.styleLean ?? existing.styleLean;
+    const favoredBrands =
+      parsed.data.favoredBrands !== undefined
+        ? Array.from(
+            new Set(
+              parsed.data.favoredBrands
+                .map((b) => b.trim().toUpperCase())
+                .filter(Boolean)
+            )
+          ).slice(0, 20)
+        : existing.favoredBrands;
     const instagramLinks =
       parsed.data.instagramLinks !== undefined
         ? parsed.data.instagramLinks
@@ -129,6 +140,11 @@ export async function POST(request: Request) {
         : existing.pinterestUrl;
 
     const { summary, boardTags } = normalizeBoardSummary(parsed.data.summary);
+
+    // Favored brand affinity (+2 per favored brand)
+    for (const brand of favoredBrands) {
+      boardTags[`brand:${brand.toLowerCase()}`] = 2;
+    }
 
     // Subtle affinity nudge from masculine/feminine style lean using existing catalog vocabulary
     if (styleLean === "masculine") {
@@ -144,12 +160,14 @@ export async function POST(request: Request) {
     const hasSignal =
       Object.keys(boardTags).length > 0 ||
       Boolean(styleLean) ||
+      favoredBrands.length > 0 ||
       instagramLinks.length > 0 ||
       Boolean(pinterestUrl);
 
     const saved = await saveTasteProfile({
       userId: user.id,
       styleLean,
+      favoredBrands,
       instagramLinks,
       pinterestUrl,
       boardTags,

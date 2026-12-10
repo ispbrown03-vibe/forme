@@ -1,0 +1,13 @@
+{
+  "id": "forme-preference-look-in-discover-and-onboarding-brands-20261210",
+  "kind": "preference",
+  "scope": "project",
+  "project": "FORME",
+  "subject": "shop-a-look-inside-discover-and-onboarding-favored-brands",
+  "origin": "user",
+  "source": "User direction in FORME chat on 2026-12-10",
+  "user_quote": "Keep Shop a Look inside Discover. After I upload a photo and set a budget, use the existing swipe cards to show matches one piece at a time. Like adds a piece to the look, Pass shows another option, and Undo reverses the last choice. Show a small running total and tell me if a piece is missing. Make it easy to return to regular swiping. and for onboarding it needs to ask favored brands with suggestions and an option to tell it and the agent rember",
+  "interpretation": "Shop a Look lives directly inside /discover using the existing swipe cards one piece at a time with Like/Pass/Undo, running total, missing-piece notice, and one-tap exit to regular swiping. Onboarding captures name, masculine/feminine/both style lean, favored brands (curated suggestions + custom user entry remembered in profile and ranking), colors with swatches, and Instagram/Pinterest inspiration links.",
+  "occurred_on": "2026-12-10",
+  "tags": ["discover", "shop-a-look", "onboarding", "brands", "FORME"]
+}

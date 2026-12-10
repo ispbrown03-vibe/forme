@@ -28,6 +28,22 @@ const COLOR_SWATCHES: Record<string, string> = {
   espresso: "#3E2B24",
 };
 
+const SUGGESTED_BRANDS = [
+  "COS",
+  "LEMAIRE",
+  "THE ROW",
+  "TOTÊME",
+  "OUR LEGACY",
+  "ACNE STUDIOS",
+  "KHAITE",
+  "THE FRANKIE SHOP",
+  "ST. AGNI",
+  "VESPER LANE",
+  "ATELIER SOREL",
+  "MAISON KEHL",
+  "WILFRED",
+];
+
 const LEAN_OPTIONS: Array<{ value: StyleLean; label: string }> = [
   { value: "feminine", label: "FEMININE" },
   { value: "masculine", label: "MASCULINE" },
@@ -44,6 +60,10 @@ export default function BoardOnboarding({
   const [styleLean, setStyleLean] = useState<StyleLean>(
     initialProfile.styleLean || ""
   );
+  const [favoredBrands, setFavoredBrands] = useState<string[]>(
+    initialProfile.favoredBrands || []
+  );
+  const [customBrandInput, setCustomBrandInput] = useState("");
   const [instagramInput, setInstagramInput] = useState(
     (initialProfile.instagramLinks || []).join(", ")
   );
@@ -130,6 +150,28 @@ export default function BoardOnboarding({
     }
   };
 
+  const toggleBrand = (brand: string) => {
+    const normalized = brand.trim().toUpperCase();
+    if (!normalized) return;
+    setFavoredBrands((prev) =>
+      prev.includes(normalized)
+        ? prev.filter((b) => b !== normalized)
+        : [...prev, normalized].slice(0, 20)
+    );
+  };
+
+  const addCustomBrands = () => {
+    const entries = customBrandInput
+      .split(/[\n,]+/)
+      .map((s) => s.trim().toUpperCase())
+      .filter(Boolean);
+    if (entries.length === 0) return;
+    setFavoredBrands((prev) =>
+      Array.from(new Set([...prev, ...entries])).slice(0, 20)
+    );
+    setCustomBrandInput("");
+  };
+
   const toggleTag = (bucket: keyof BoardTagSummary, tag: string) => {
     setSummary((prev) => {
       const current = prev[bucket];
@@ -157,6 +199,7 @@ export default function BoardOnboarding({
           action: "save-tags",
           name: name.trim() || undefined,
           styleLean,
+          favoredBrands,
           instagramLinks: parsedInstagram,
           pinterestUrl: pinterestUrl.trim(),
           summary,
@@ -303,10 +346,63 @@ export default function BoardOnboarding({
               </div>
             </div>
 
-            {/* 3. Colors */}
+            {/* 3. Favored Brands (suggestions + tell FORME custom brands) */}
+            <div className="onboarding-divider">
+              <span className="field-label">
+                03 · Favored Brands ({favoredBrands.length})
+              </span>
+              <div className="tag-grid">
+                {Array.from(new Set([...SUGGESTED_BRANDS, ...favoredBrands])).map(
+                  (brand) => {
+                    const selected = favoredBrands.includes(brand);
+                    return (
+                      <button
+                        key={brand}
+                        type="button"
+                        className={`tag-chip ${selected ? "is-selected" : ""}`}
+                        aria-pressed={selected}
+                        onClick={() => toggleBrand(brand)}
+                      >
+                        {brand}
+                      </button>
+                    );
+                  }
+                )}
+              </div>
+              <div className="stylist-bar" style={{ marginBottom: 0 }}>
+                <input
+                  id="onboarding-custom-brand"
+                  type="text"
+                  className="stylist-input"
+                  aria-label="Tell FORME your favorite brands"
+                  placeholder="Add any brand (e.g. Studio Nicholson, Aritzia)"
+                  value={customBrandInput}
+                  onChange={(e) => setCustomBrandInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addCustomBrands();
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className="stylist-submit"
+                  onClick={addCustomBrands}
+                  disabled={!customBrandInput.trim()}
+                >
+                  ADD
+                </button>
+              </div>
+              <p className="field-hint">
+                Saved to your profile—FORME remembers your favored labels and ranks matching pieces higher.
+              </p>
+            </div>
+
+            {/* 4. Colors */}
             <div className="field-group">
               <span className="field-label">
-                03 · Colors You Wear ({summary.color.length})
+                04 · Colors You Wear ({summary.color.length})
               </span>
               <div className="tag-grid">
                 {TAG_VOCABULARY.color.map((color) => {

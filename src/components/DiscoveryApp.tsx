@@ -6,6 +6,30 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { formatPrice, formatRetailerHost } from "@/lib/fixtures";
 import type { AuthUser, Product, StylistFilters } from "@/lib/types";
 
+interface LookSlot {
+  slot: string;
+  label: string;
+  category: string;
+  candidates: Product[];
+  lowestCatalogPriceCents?: number;
+}
+
+interface LookSession {
+  budgetCents: number;
+  slots: LookSlot[];
+  slotIndex: number;
+  passedIds: string[];
+  added: Array<{ slot: string; label: string; product: Product }>;
+  missing: Array<{ slot: string; label: string; reason: string }>;
+  history: Array<{
+    slotIndex: number;
+    passedIds: string[];
+    added: Array<{ slot: string; label: string; product: Product }>;
+    missing: Array<{ slot: string; label: string; reason: string }>;
+  }>;
+  databaseMode: "neon-postgres" | "local-store";
+}
+
 interface DiscoveryAppProps {
   initialUser: AuthUser | null;
   initialDeck: Product[];
@@ -14,12 +38,53 @@ interface DiscoveryAppProps {
   initialSavedCount: number;
   initialLastDecisionId: string | null;
   initialBoardStatus: "none" | "skipped" | "analyzed";
+  openLookInitially?: boolean;
 }
 
 function splitBrandLines(brand: string): string[] {
   const words = brand.trim().split(/\s+/);
   if (words.length <= 1) return [brand];
   return [words[0], words.slice(1).join(" ")];
+}
+
+function findNextPlayableSlot(
+  slots: LookSlot[],
+  startIndex: number,
+  remainingCents: number,
+  passedIds: string[],
+  addedIds: Set<string>,
+  existingMissing: Array<{ slot: string; label: string; reason: string }>
+): {
+  slotIndex: number;
+  candidate: Product | null;
+  missing: Array<{ slot: string; label: string; reason: string }>;
+} {
+  const nextMissing = [...existingMissing];
+  const passedSet = new Set(passedIds);
+
+  for (let i = startIndex; i < slots.length; i += 1) {
+    const s = slots[i];
+    const eligible = s.candidates.filter(
+      (p) =>
+        p.priceCents <= remainingCents &&
+        !passedSet.has(p.id) &&
+        !addedIds.has(p.id)
+    );
+    if (eligible.length > 0) {
+      return { slotIndex: i, candidate: eligible[0], missing: nextMissing };
+    }
+    if (!nextMissing.some((m) => m.slot === s.slot)) {
+      const reason =
+        s.candidates.length === 0
+          ? `No "${s.category}" in catalog (live discovery not wired)`
+          : s.lowestCatalogPriceCents && s.lowestCatalogPriceCents > remainingCents
+            ? `Lowest catalog match is ${formatPrice(s.lowestCatalogPriceCents)} (over ${formatPrice(remainingCents)} left)`
+            : "No more catalog options within remaining budget";
+      nextMissing.push({ slot: s.slot, label: s.label, reason });
+    }
+  }
+
+  return { slotIndex: slots.length, candidate: null, missing: nextMissing };
 }
 
 export default function DiscoveryApp({
@@ -30,6 +95,7 @@ export default function DiscoveryApp({
   initialSavedCount,
   initialLastDecisionId,
   initialBoardStatus,
+  openLookInitially = false,
 }: DiscoveryAppProps) {
   const router = useRouter();
   const [user, setUser] = useState<AuthUser | null>(initialUser);
@@ -41,7 +107,6 @@ export default function DiscoveryApp({
     initialLastDecisionId
   );
 
-  // Guest-only local history so unauthenticated Loop 01 preview works seamlessly
   const [guestHistory, setGuestHistory] = useState<
     Array<{ product: Product; decision: "like" | "pass" }>
   >([]);
@@ -60,11 +125,18 @@ export default function DiscoveryApp({
   const [notice, setNotice] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState<boolean>(false);
 
-  // Loop 06 Stylist Search state
+  // Stylist Search state
   const [stylistQuery, setStylistQuery] = useState<string>("");
   const [stylistLoading, setStylistLoading] = useState<boolean>(false);
   const [activeFilters, setActiveFilters] = useState<StylistFilters | null>(null);
   const [preSearchDeck, setPreSearchDeck] = useState<Product[] | null>(null);
+
+  // Shop a Look inside Discover
+  const [lookDrawerOpen, setLookDrawerOpen] = useState<boolean>(openLookInitially);
+  const [lookBudgetInput, setLookBudgetInput] = useState<string>("300");
+  const [lookFile, setLookFile] = useState<File | null>(null);
+  const [lookLoading, setLookLoading] = useState<boolean>(false);
+  const [lookSession, setLookSession] = useState<LookSession | null>(null);
 
   // Pointer drag state
   const cardRef = useRef<HTMLElement | null>(null);
@@ -77,14 +149,44 @@ export default function DiscoveryApp({
   } | null>(null);
   const [dragDx, setDragDx] = useState<number>(0);
 
-  const activeCard = deck[0] ?? null;
-  const displayTotal = activeFilters
-    ? deck.length
-    : user
-      ? totalCatalog
-      : initialDeck.length;
-  const swipedIndex =
-    displayTotal === 0
+  // Compute current card for either Look Mode or Regular Discover Mode
+  const lookTotalCents = lookSession
+    ? lookSession.added.reduce((sum, a) => sum + a.product.priceCents, 0)
+    : 0;
+  const lookRemainingCents = lookSession
+    ? Math.max(0, lookSession.budgetCents - lookTotalCents)
+    : 0;
+
+  const currentLookCandidate: Product | null = (() => {
+    if (!lookSession || lookSession.slotIndex >= lookSession.slots.length) {
+      return null;
+    }
+    const slot = lookSession.slots[lookSession.slotIndex];
+    const passedSet = new Set(lookSession.passedIds);
+    const addedSet = new Set(lookSession.added.map((a) => a.product.id));
+    return (
+      slot.candidates.find(
+        (p) =>
+          p.priceCents <= lookRemainingCents &&
+          !passedSet.has(p.id) &&
+          !addedSet.has(p.id)
+      ) ?? null
+    );
+  })();
+
+  const activeCard = lookSession ? currentLookCandidate : deck[0] ?? null;
+
+  const displayTotal = lookSession
+    ? lookSession.slots.length
+    : activeFilters
+      ? deck.length
+      : user
+        ? totalCatalog
+        : initialDeck.length;
+
+  const swipedIndex = lookSession
+    ? Math.min(lookSession.slotIndex + 1, lookSession.slots.length)
+    : displayTotal === 0
       ? 0
       : activeFilters
         ? 1
@@ -92,12 +194,87 @@ export default function DiscoveryApp({
           ? Math.min(totalCatalog, totalCatalog - deck.length + 1)
           : Math.min(initialDeck.length, guestHistory.length + 1);
 
-  const canUndo = user ? Boolean(lastDecisionId) : guestHistory.length > 0;
+  const canUndo = lookSession
+    ? lookSession.history.length > 0
+    : user
+      ? Boolean(lastDecisionId)
+      : guestHistory.length > 0;
 
   const triggerSavedPulse = useCallback(() => {
     setSavedPulse(true);
     window.setTimeout(() => setSavedPulse(false), 260);
   }, []);
+
+  const startLookSession = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (lookLoading) return;
+    setLookLoading(true);
+    setNotice(null);
+    setWriteError(null);
+
+    try {
+      let res: Response;
+      if (lookFile) {
+        const formData = new FormData();
+        formData.append("budgetUsd", lookBudgetInput);
+        formData.append("image", lookFile);
+        res = await fetch("/api/look", { method: "POST", body: formData });
+      } else {
+        res = await fetch("/api/look", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            budgetUsd: Number(lookBudgetInput) || 300,
+            referenceName: "Outfit reference",
+          }),
+        });
+      }
+      const data = await res.json();
+      if (!res.ok) {
+        setNotice(data.error || "Could not start Shop a Look.");
+        setLookLoading(false);
+        return;
+      }
+
+      const initialStep = findNextPlayableSlot(
+        data.slots,
+        0,
+        data.budgetCents,
+        [],
+        new Set(),
+        []
+      );
+
+      setLookSession({
+        budgetCents: data.budgetCents,
+        slots: data.slots,
+        slotIndex: initialStep.slotIndex,
+        passedIds: [],
+        added: [],
+        missing: initialStep.missing,
+        history: [],
+        databaseMode: data.runtime?.databaseMode || "local-store",
+      });
+      setLookDrawerOpen(false);
+      setActiveFilters(null);
+      setStatusText(
+        initialStep.candidate
+          ? `LOOK · ${data.slots[initialStep.slotIndex].label.toUpperCase()}`
+          : "LOOK COMPLETE"
+      );
+    } catch {
+      setNotice("Network error starting Shop a Look.");
+    } finally {
+      setLookLoading(false);
+    }
+  };
+
+  const exitLookMode = () => {
+    setLookSession(null);
+    setLookDrawerOpen(false);
+    setStatusText("SWIPE TO TEACH IT");
+    setNotice(null);
+  };
 
   const commitSwipe = useCallback(
     async (
@@ -105,6 +282,83 @@ export default function DiscoveryApp({
       retryContext?: { productId: string; requestId: string }
     ) => {
       if (isBusy) return;
+
+      // SHOP A LOOK MODE inside Discover
+      if (lookSession) {
+        const candidate = currentLookCandidate;
+        if (!candidate) return;
+        const currentSlot = lookSession.slots[lookSession.slotIndex];
+        setIsBusy(true);
+        setExitDir(decision);
+        if (decision === "like") triggerSavedPulse();
+
+        window.setTimeout(() => {
+          const snapshot = {
+            slotIndex: lookSession.slotIndex,
+            passedIds: [...lookSession.passedIds],
+            added: [...lookSession.added],
+            missing: [...lookSession.missing],
+          };
+
+          if (decision === "like") {
+            const nextAdded = [
+              ...lookSession.added,
+              { slot: currentSlot.slot, label: currentSlot.label, product: candidate },
+            ];
+            const nextSpent = nextAdded.reduce((s, a) => s + a.product.priceCents, 0);
+            const nextRemaining = Math.max(0, lookSession.budgetCents - nextSpent);
+            const nextStep = findNextPlayableSlot(
+              lookSession.slots,
+              lookSession.slotIndex + 1,
+              nextRemaining,
+              lookSession.passedIds,
+              new Set(nextAdded.map((a) => a.product.id)),
+              lookSession.missing
+            );
+            setLookSession({
+              ...lookSession,
+              slotIndex: nextStep.slotIndex,
+              added: nextAdded,
+              missing: nextStep.missing,
+              history: [...lookSession.history, snapshot],
+            });
+            setStatusText(
+              nextStep.candidate
+                ? `LOOK · ${lookSession.slots[nextStep.slotIndex].label.toUpperCase()}`
+                : "LOOK SUMMARY"
+            );
+          } else {
+            const nextPassed = [...lookSession.passedIds, candidate.id];
+            const nextStep = findNextPlayableSlot(
+              lookSession.slots,
+              lookSession.slotIndex,
+              lookRemainingCents,
+              nextPassed,
+              new Set(lookSession.added.map((a) => a.product.id)),
+              lookSession.missing
+            );
+            setLookSession({
+              ...lookSession,
+              slotIndex: nextStep.slotIndex,
+              passedIds: nextPassed,
+              missing: nextStep.missing,
+              history: [...lookSession.history, snapshot],
+            });
+            setStatusText(
+              nextStep.candidate
+                ? `LOOK · ${lookSession.slots[nextStep.slotIndex].label.toUpperCase()}`
+                : "LOOK SUMMARY"
+            );
+          }
+
+          setExitDir(null);
+          setDragDx(0);
+          setIsBusy(false);
+        }, 200);
+        return;
+      }
+
+      // REGULAR DISCOVER MODE
       const target = retryContext
         ? deck.find((p) => p.id === retryContext.productId) ?? activeCard
         : activeCard;
@@ -113,7 +367,6 @@ export default function DiscoveryApp({
       setWriteError(null);
       setNotice(null);
 
-      // Guest fixture mode (no backend write)
       if (!user) {
         setIsBusy(true);
         setExitDir(decision);
@@ -130,7 +383,6 @@ export default function DiscoveryApp({
         return;
       }
 
-      // Authenticated mode: persist to server, retain card on error for retry
       setIsBusy(true);
       const requestId =
         retryContext?.requestId ||
@@ -191,13 +443,41 @@ export default function DiscoveryApp({
         setIsBusy(false);
       }
     },
-    [activeCard, activeFilters, deck, isBusy, triggerSavedPulse, user]
+    [
+      activeCard,
+      activeFilters,
+      currentLookCandidate,
+      deck,
+      isBusy,
+      lookRemainingCents,
+      lookSession,
+      triggerSavedPulse,
+      user,
+    ]
   );
 
   const handleUndo = useCallback(async () => {
     if (isBusy || !canUndo) return;
     setWriteError(null);
     setNotice(null);
+
+    if (lookSession) {
+      const prev = lookSession.history[lookSession.history.length - 1];
+      if (!prev) return;
+      setLookSession({
+        ...lookSession,
+        slotIndex: prev.slotIndex,
+        passedIds: prev.passedIds,
+        added: prev.added,
+        missing: prev.missing,
+        history: lookSession.history.slice(0, -1),
+      });
+      setStatusText(
+        `LOOK · ${lookSession.slots[prev.slotIndex]?.label.toUpperCase() || "UNDONE"}`
+      );
+      setNotice("Reversed last Look choice.");
+      return;
+    }
 
     if (!user) {
       const last = guestHistory[guestHistory.length - 1];
@@ -240,7 +520,7 @@ export default function DiscoveryApp({
     } finally {
       setIsBusy(false);
     }
-  }, [canUndo, guestHistory, isBusy, lastDecisionId, user]);
+  }, [canUndo, guestHistory, isBusy, lastDecisionId, lookSession, user]);
 
   const handleRestartGuest = () => {
     setGuestHistory([]);
@@ -258,6 +538,7 @@ export default function DiscoveryApp({
     setStylistLoading(true);
     setNotice(null);
     setWriteError(null);
+    setLookSession(null);
 
     try {
       const res = await fetch("/api/stylist", {
@@ -316,7 +597,6 @@ export default function DiscoveryApp({
     window.location.href = "/";
   };
 
-  // Keyboard shortcuts (ArrowLeft = Pass, ArrowRight = Like, Z/Backspace = Undo)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -338,7 +618,6 @@ export default function DiscoveryApp({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [activeCard, canUndo, commitSwipe, handleUndo]);
 
-  // Pointer swipe handlers
   const onPointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (isBusy || !activeCard) return;
     if ((e.target as HTMLElement).closest("a, button")) return;
@@ -441,14 +720,17 @@ export default function DiscoveryApp({
                 </button>
                 {menuOpen && (
                   <div className="account-menu-panel" role="menu">
-                    <Link
-                      href="/look"
+                    <button
+                      type="button"
                       className="account-menu-item"
                       role="menuitem"
-                      onClick={() => setMenuOpen(false)}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setLookDrawerOpen(true);
+                      }}
                     >
                       SHOP A LOOK
-                    </Link>
+                    </button>
                     <Link
                       href="/onboarding"
                       className="account-menu-item"
@@ -456,8 +738,8 @@ export default function DiscoveryApp({
                       onClick={() => setMenuOpen(false)}
                     >
                       {initialBoardStatus === "analyzed"
-                        ? "PINTEREST BOARD ✓"
-                        : "PINTEREST BOARD"}
+                        ? "STYLE PROFILE ✓"
+                        : "STYLE PROFILE"}
                     </Link>
                     <Link
                       href="/"
@@ -501,9 +783,13 @@ export default function DiscoveryApp({
       <div className="intro-strip">
         <div>
           <p className="section-num">
-            (01) {mode === "fixtures" ? "DISCOVERY · FIXTURES" : "DISCOVERY"}
+            {lookSession
+              ? "(LOOK) SHOP THE REFERENCE"
+              : `(01) ${mode === "fixtures" ? "DISCOVERY · FIXTURES" : "DISCOVERY"}`}
           </p>
-          <h1 className="headline">SWIPE. IT LEARNS YOUR EYE.</h1>
+          <h1 className="headline">
+            {lookSession ? "SWIPE TO BUILD THE LOOK." : "SWIPE. IT LEARNS YOUR EYE."}
+          </h1>
         </div>
         <span className="index-tag" aria-live="polite">
           ({String(Math.min(swipedIndex, Math.max(displayTotal, 1))).padStart(2, "0")} /{" "}
@@ -511,7 +797,7 @@ export default function DiscoveryApp({
         </span>
       </div>
 
-      {/* Loop 06: Single Stylist Request Input (optional; swiping stays available without it) */}
+      {/* Stylist Request Bar + Inline Shop a Look Toggle */}
       <form className="stylist-bar" onSubmit={handleStylistSearch} role="search">
         <input
           type="search"
@@ -528,9 +814,96 @@ export default function DiscoveryApp({
         >
           {stylistLoading ? "..." : "ASK"}
         </button>
+        <button
+          type="button"
+          className={`forme-btn ${lookDrawerOpen || lookSession ? "forme-btn--solid" : "forme-btn--outline"}`}
+          style={{ minHeight: 34, padding: "0 9px", fontSize: 10 }}
+          onClick={() => setLookDrawerOpen((o) => !o)}
+          aria-expanded={lookDrawerOpen}
+        >
+          LOOK
+        </button>
       </form>
 
-      {activeFilters && (
+      {/* Compact Inline Shop a Look Setup Drawer inside Discover */}
+      {lookDrawerOpen && (
+        <form
+          className="inline-notice"
+          style={{ flexDirection: "column", alignItems: "stretch", gap: 8, padding: 10 }}
+          onSubmit={startLookSession}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span className="field-label">SHOP A LOOK · UPLOAD PHOTO + BUDGET</span>
+            <button
+              type="button"
+              className="filter-clear-btn"
+              onClick={() => setLookDrawerOpen(false)}
+            >
+              CLOSE
+            </button>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 76px", gap: 6 }}>
+            <input
+              type="file"
+              aria-label="Outfit reference photo"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={(e) => setLookFile(e.target.files?.[0] ?? null)}
+              className="forme-input"
+              style={{ minWidth: 0, width: "100%", height: 34, padding: "5px 6px", fontSize: 11 }}
+            />
+            <input
+              type="number"
+              aria-label="Total look budget in USD"
+              min={20}
+              max={10000}
+              value={lookBudgetInput}
+              onChange={(e) => setLookBudgetInput(e.target.value)}
+              className="forme-input"
+              style={{ minWidth: 0, width: "100%", height: 34, fontSize: 12 }}
+              placeholder="$300"
+            />
+          </div>
+          <button
+            type="submit"
+            className="forme-btn forme-btn--solid"
+            style={{ minHeight: 36, fontSize: 10.5 }}
+            disabled={lookLoading}
+          >
+            {lookLoading
+              ? "FINDING PIECES..."
+              : `SWIPE LOOK UNDER $${lookBudgetInput || "300"} →`}
+          </button>
+        </form>
+      )}
+
+      {/* Compact Running Total Bar when Shop a Look is active */}
+      {lookSession && (
+        <div className="filter-banner" role="status" style={{ flexDirection: "column", alignItems: "stretch", gap: 4 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+            <span>
+              LOOK TOTAL: {formatPrice(lookTotalCents)} /{" "}
+              {formatPrice(lookSession.budgetCents)} · {lookSession.added.length} ADDED
+            </span>
+            <button
+              type="button"
+              className="filter-clear-btn"
+              onClick={exitLookMode}
+            >
+              REGULAR SWIPING
+            </button>
+          </div>
+          {lookSession.missing.length > 0 && (
+            <span style={{ fontSize: 9.5, color: "var(--forme-red-dark)" }}>
+              MISSING:{" "}
+              {lookSession.missing
+                .map((m) => `${m.label.toUpperCase()} (${m.reason})`)
+                .join(" · ")}
+            </span>
+          )}
+        </div>
+      )}
+
+      {activeFilters && !lookSession && (
         <div className="filter-banner" role="status">
           <span>FILTER: {activeFilterSummary}</span>
           <button
@@ -574,11 +947,12 @@ export default function DiscoveryApp({
         </div>
       )}
 
-      {/* Framed Swipe Window matching Section (04) SWIPE */}
+      {/* Framed Swipe Window */}
       <section className="swipe-window" aria-label="Clothing card deck">
         <div className="window-bar">
           <span className="window-brand">
-            <span className="sq-dot" aria-hidden="true" /> FORME
+            <span className="sq-dot" aria-hidden="true" />{" "}
+            {lookSession ? "SHOP A LOOK" : "FORME"}
           </span>
           <span id="window-status">{statusText}</span>
         </div>
@@ -588,11 +962,15 @@ export default function DiscoveryApp({
             <>
               <div className="card-stack-wrap">
                 <div
-                  className={`stack-lip stack-lip--second ${deck.length < 3 ? "is-hidden" : ""}`}
+                  className={`stack-lip stack-lip--second ${
+                    !lookSession && deck.length < 3 ? "is-hidden" : ""
+                  }`}
                   aria-hidden="true"
                 />
                 <div
-                  className={`stack-lip stack-lip--first ${deck.length < 2 ? "is-hidden" : ""}`}
+                  className={`stack-lip stack-lip--first ${
+                    !lookSession && deck.length < 2 ? "is-hidden" : ""
+                  }`}
                   aria-hidden="true"
                 />
 
@@ -638,7 +1016,13 @@ export default function DiscoveryApp({
                         }
                       />
                     )}
-                    {activeCard.isDemo && <span className="demo-pill">FIXTURE</span>}
+                    {lookSession ? (
+                      <span className="demo-pill">
+                        {lookSession.slots[lookSession.slotIndex]?.label.toUpperCase()}
+                      </span>
+                    ) : (
+                      activeCard.isDemo && <span className="demo-pill">FIXTURE</span>
+                    )}
                     {activeCard.lookLabel && (
                       <span className="photo-caption">{activeCard.lookLabel}</span>
                     )}
@@ -647,18 +1031,18 @@ export default function DiscoveryApp({
                       style={{ opacity: likeOpacity }}
                       aria-hidden="true"
                     >
-                      ♥ LIKE
+                      {lookSession ? "+ ADD" : "♥ LIKE"}
                     </div>
                     <div
                       className="decision-badge decision-badge--pass"
                       style={{ opacity: passOpacity }}
                       aria-hidden="true"
                     >
-                      × PASS
+                      {lookSession ? "NEXT →" : "× PASS"}
                     </div>
                   </div>
 
-                  {/* Two-Column Specification Block (Baseline-Aligned) */}
+                  {/* Two-Column Specification Block */}
                   <div className="card-meta">
                     <div className="meta-left">
                       <p className="brand-name">
@@ -696,7 +1080,7 @@ export default function DiscoveryApp({
                 </article>
               </div>
 
-              {/* Three Rectangular Action Buttons matching [UNDO] [× PASS] [♥ LIKE] */}
+              {/* Three Rectangular Action Buttons */}
               <div className="action-row">
                 <button
                   type="button"
@@ -712,7 +1096,7 @@ export default function DiscoveryApp({
                   className="forme-btn forme-btn--outline"
                   disabled={isBusy}
                   onClick={() => commitSwipe("pass")}
-                  aria-label="Pass on this clothing piece"
+                  aria-label={lookSession ? "Pass and show another option" : "Pass on this clothing piece"}
                 >
                   <span aria-hidden="true">×</span> PASS
                 </button>
@@ -721,14 +1105,102 @@ export default function DiscoveryApp({
                   className="forme-btn forme-btn--solid"
                   disabled={isBusy}
                   onClick={() => commitSwipe("like")}
-                  aria-label="Like this clothing piece"
+                  aria-label={lookSession ? "Add this piece to the look" : "Like this clothing piece"}
                 >
                   <span aria-hidden="true">♥</span> LIKE
                 </button>
               </div>
             </>
+          ) : lookSession ? (
+            /* Shop a Look End Summary inside Discover */
+            <section className="summary-view" aria-label="Look summary">
+              <div className="summary-head">
+                <p className="section-num">
+                  (LOOK SUMMARY · {formatPrice(lookTotalCents)} /{" "}
+                  {formatPrice(lookSession.budgetCents)})
+                </p>
+                <h2 className="summary-heading">
+                  {lookSession.added.length} PIECE
+                  {lookSession.added.length === 1 ? "" : "S"} IN YOUR LOOK.
+                </h2>
+                <p className="summary-copy">
+                  {lookSession.missing.length > 0
+                    ? `${lookSession.missing.length} piece(s) could not be matched within budget from the current catalog (live retailer discovery is not wired).`
+                    : "All pieces matched within your budget."}
+                </p>
+              </div>
+
+              <ul className="saved-list">
+                {lookSession.added.map((entry) => (
+                  <li key={entry.product.id} className="saved-item">
+                    <img
+                      className="saved-thumb"
+                      src={entry.product.imageUrl}
+                      alt={entry.product.name}
+                    />
+                    <div className="saved-meta">
+                      <div className="saved-top">
+                        <span className="saved-brand">
+                          {entry.product.brand} · {entry.label.toUpperCase()}
+                        </span>
+                        <span className="saved-price">
+                          {formatPrice(entry.product.priceCents, entry.product.currency)}
+                        </span>
+                      </div>
+                      <p className="saved-name">{entry.product.name}</p>
+                      <a
+                        className="retailer-link"
+                        href={entry.product.canonicalUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <span>
+                          {formatRetailerHost(
+                            entry.product.canonicalUrl,
+                            entry.product.retailer
+                          )}
+                        </span>
+                        <span aria-hidden="true">↗</span>
+                      </a>
+                    </div>
+                  </li>
+                ))}
+                {lookSession.missing.map((m) => (
+                  <li
+                    key={m.slot}
+                    className="saved-item"
+                    style={{ gridTemplateColumns: "1fr" }}
+                  >
+                    <div className="saved-meta">
+                      <span className="saved-brand">
+                        MISSING: {m.label.toUpperCase()}
+                      </span>
+                      <p className="field-hint">{m.reason}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+
+              <div className="summary-controls">
+                <button
+                  type="button"
+                  className="forme-btn forme-btn--outline"
+                  disabled={!canUndo || isBusy}
+                  onClick={handleUndo}
+                >
+                  UNDO
+                </button>
+                <button
+                  type="button"
+                  className="forme-btn forme-btn--solid"
+                  onClick={exitLookMode}
+                >
+                  RETURN TO SWIPING →
+                </button>
+              </div>
+            </section>
           ) : (
-            /* Empty / End-of-Deck / No-Match State */
+            /* Regular Empty / End-of-Deck State */
             <section className="summary-view" aria-label="Deck status">
               <div className="summary-head">
                 <p className="section-num">

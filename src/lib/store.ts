@@ -752,7 +752,7 @@ export async function getTasteProfile(userId: string): Promise<TasteProfile> {
   if (isNeonConfigured()) {
     const pool = getPgPool();
     const res = await pool.query(
-      `SELECT user_id, style_lean, instagram_links, pinterest_url, board_tags, board_summary, board_status, updated_at
+      `SELECT user_id, style_lean, favored_brands, instagram_links, pinterest_url, board_tags, board_summary, board_status, updated_at
        FROM taste_profiles WHERE user_id = $1`,
       [userId]
     );
@@ -761,6 +761,9 @@ export async function getTasteProfile(userId: string): Promise<TasteProfile> {
       return {
         userId: r.user_id,
         styleLean: (r.style_lean as TasteProfile["styleLean"]) || "",
+        favoredBrands: Array.isArray(r.favored_brands)
+          ? r.favored_brands.map(String)
+          : [],
         instagramLinks: Array.isArray(r.instagram_links)
           ? r.instagram_links.map(String)
           : [],
@@ -774,6 +777,7 @@ export async function getTasteProfile(userId: string): Promise<TasteProfile> {
     return {
       userId,
       styleLean: "",
+      favoredBrands: [],
       instagramLinks: [],
       pinterestUrl: "",
       boardTags: {},
@@ -789,6 +793,9 @@ export async function getTasteProfile(userId: string): Promise<TasteProfile> {
     ? {
         ...existing,
         styleLean: existing.styleLean ?? "",
+        favoredBrands: Array.isArray(existing.favoredBrands)
+          ? existing.favoredBrands
+          : [],
         instagramLinks: Array.isArray(existing.instagramLinks)
           ? existing.instagramLinks
           : [],
@@ -797,6 +804,7 @@ export async function getTasteProfile(userId: string): Promise<TasteProfile> {
     : {
         userId,
         styleLean: "",
+        favoredBrands: [],
         instagramLinks: [],
         pinterestUrl: "",
         boardTags: {},
@@ -810,6 +818,7 @@ export async function saveTasteProfile(profile: TasteProfile): Promise<TasteProf
   const updated: TasteProfile = {
     ...profile,
     styleLean: profile.styleLean ?? "",
+    favoredBrands: profile.favoredBrands ?? [],
     instagramLinks: profile.instagramLinks ?? [],
     pinterestUrl: profile.pinterestUrl ?? "",
     updatedAt: new Date().toISOString(),
@@ -818,10 +827,11 @@ export async function saveTasteProfile(profile: TasteProfile): Promise<TasteProf
   if (isNeonConfigured()) {
     const pool = getPgPool();
     await pool.query(
-      `INSERT INTO taste_profiles (user_id, style_lean, instagram_links, pinterest_url, board_tags, board_summary, board_status, updated_at)
-       VALUES ($1, $2, $3::jsonb, $4, $5::jsonb, $6::jsonb, $7, $8)
+      `INSERT INTO taste_profiles (user_id, style_lean, favored_brands, instagram_links, pinterest_url, board_tags, board_summary, board_status, updated_at)
+       VALUES ($1, $2, $3::jsonb, $4::jsonb, $5, $6::jsonb, $7::jsonb, $8, $9)
        ON CONFLICT (user_id) DO UPDATE SET
          style_lean = EXCLUDED.style_lean,
+         favored_brands = EXCLUDED.favored_brands,
          instagram_links = EXCLUDED.instagram_links,
          pinterest_url = EXCLUDED.pinterest_url,
          board_tags = EXCLUDED.board_tags,
@@ -831,6 +841,7 @@ export async function saveTasteProfile(profile: TasteProfile): Promise<TasteProf
       [
         updated.userId,
         updated.styleLean,
+        JSON.stringify(updated.favoredBrands),
         JSON.stringify(updated.instagramLinks),
         updated.pinterestUrl,
         JSON.stringify(updated.boardTags),
