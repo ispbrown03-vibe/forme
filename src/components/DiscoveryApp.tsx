@@ -442,6 +442,14 @@ export default function DiscoveryApp({
                 {menuOpen && (
                   <div className="account-menu-panel" role="menu">
                     <Link
+                      href="/look"
+                      className="account-menu-item"
+                      role="menuitem"
+                      onClick={() => setMenuOpen(false)}
+                    >
+                      SHOP A LOOK
+                    </Link>
+                    <Link
                       href="/onboarding"
                       className="account-menu-item"
                       role="menuitem"
