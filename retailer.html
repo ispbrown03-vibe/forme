@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FORME/ — Local Retailer Preview</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <style>
+    .retailer-card {
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      background-color: var(--card-bg);
+      border: 1.5px solid var(--forme-red);
+    }
+    .retailer-photo {
+      width: 100%;
+      flex: 1 1 auto;
+      min-height: 300px;
+      object-fit: cover;
+      object-position: center 15%;
+      border-bottom: 1.5px solid var(--forme-red);
+    }
+    .retailer-details {
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .retailer-copy {
+      font-size: 12.5px;
+      line-height: 1.45;
+      color: var(--ink-navy);
+    }
+    .back-link {
+      text-decoration: none;
+      margin-top: 4px;
+    }
+  </style>
+</head>
+<body>
+  <svg class="grain-svg" aria-hidden="true">
+    <filter id="forme-grain-ret">
+      <feTurbulence type="fractalNoise" baseFrequency="0.82" numOctaves="3" stitchTiles="stitch" />
+      <feColorMatrix type="saturate" values="0" />
+    </filter>
+    <rect width="100%" height="100%" filter="url(#forme-grain-ret)" />
+  </svg>
+
+  <div class="viewport-shell">
+    <main class="discovery-screen" aria-label="Local mock retailer listing">
+      <header class="site-bar" style="margin-bottom: 12px;">
+        <span class="wordmark">FORME/</span>
+        <span class="saved-box">RETAILER STUB (LOCAL)</span>
+      </header>
+
+      <section class="swipe-window">
+        <div class="window-bar">
+          <span class="window-brand"><span class="sq-dot" aria-hidden="true"></span> <span id="ret-domain">VESPERLANE.STUDIO</span></span>
+          <span>EXTERNAL LINK PREVIEW</span>
+        </div>
+        <div class="window-body">
+          <article class="retailer-card">
+            <img id="ret-image" class="retailer-photo" src="./assets/card-01-vesper-lane.jpg" alt="" />
+            <div class="retailer-details">
+              <div class="card-meta" style="padding: 0;">
+                <div class="meta-left">
+                  <p class="brand-name" id="ret-brand">VESPER<br />LANE</p>
+                  <p class="garment-price" id="ret-price">$420</p>
+                </div>
+                <div class="meta-right">
+                  <h1 class="garment-title" id="ret-name">INK-BLUE OVERSIZED KNIT</h1>
+                </div>
+              </div>
+              <p class="retailer-copy" id="ret-desc"></p>
+              <a href="./index.html" class="forme-btn forme-btn--solid back-link" id="close-or-back">
+                ← BACK TO FORME DISCOVERY
+              </a>
+            </div>
+          </article>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const ITEMS = {
+      "vesper-lane-knit": {
+        domain: "VESPERLANE.STUDIO",
+        brandHtml: "VESPER<br />LANE",
+        name: "INK-BLUE OVERSIZED KNIT",
+        price: "$420",
+        image: "./assets/card-01-vesper-lane.jpg",
+        desc: "Relaxed drop-shoulder silhouette knit in Antwerp from 78% brushed kid mohair and merino wool. Local mock retailer destination for Loop 01."
+      },
+      "atelier-sorel-coat": {
+        domain: "GARMENTORY.COM",
+        brandHtml: "ATELIER<br />SOREL",
+        name: "MIDNIGHT STAND-COLLAR COAT",
+        price: "$890",
+        image: "./assets/card-02-atelier-sorel.jpg",
+        desc: "Single-breasted architectural coat cut in Paris from dense midnight virgin wool twill with concealed buttons. Local mock retailer destination for Loop 01."
+      },
+      "maison-kehl-jacket": {
+        domain: "DOVERSTREETMARKET.COM",
+        brandHtml: "MAISON<br />KEHL",
+        name: "CROPPED BOUCLÉ BOXY JACKET",
+        price: "$640",
+        image: "./assets/card-03-maison-kehl.jpg",
+        desc: "Cropped square-shoulder jacket tailored in Berlin from heavy charcoal Italian wool bouclé. Local mock retailer destination for Loop 01."
+      }
+    };
+
+    const params = new URLSearchParams(window.location.search);
+    const item = ITEMS[params.get("id")] || ITEMS["vesper-lane-knit"];
+    document.getElementById("ret-domain").textContent = item.domain;
+    document.getElementById("ret-brand").innerHTML = item.brandHtml;
+    document.getElementById("ret-name").textContent = item.name;
+    document.getElementById("ret-price").textContent = item.price;
+    document.getElementById("ret-image").src = item.image;
+    document.getElementById("ret-image").alt = item.name;
+    document.getElementById("ret-desc").textContent = item.desc;
+
+    const backLink = document.getElementById("close-or-back");
+    if (window.opener) {
+      backLink.textContent = "← CLOSE RETAILER TAB";
+      backLink.addEventListener("click", (e) => {
+        e.preventDefault();
+        window.close();
+      });
+    }
+  </script>
+</body>
+</html>

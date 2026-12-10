@@ -1,0 +1,15 @@
+{
+  "id": "forme-direction-red-slate-20261210",
+  "kind": "preference",
+  "scope": "project",
+  "project": "FORME",
+  "subject": "swipe-discovery-visual-system",
+  "origin": "user",
+  "source": "User uploaded AI Stylist Hero (2).png design in FORME discovery screen chat on 2026-12-10",
+  "user_quote": "use this design",
+  "artifact": "/Users/isabellaperkin/Desktop/FORME/AI Stylist Hero (2).png",
+  "interpretation": "Use the FORME slate-mist (#D4DBE8 / #E7EAF2), signal-vermilion (#D92D1D) 1.5px architectural border grid, bold grotesque uppercase headlines/labels, deep navy (#0A1240) garment specifications, and section (04) SWIPE card structure for the FORME discovery screen. Supersedes forme-preference-dark-minimal-20261209 for the swipe discovery UI. Not final approval of the built screen.",
+  "supersedes": ["forme-preference-dark-minimal-20261209"],
+  "occurred_on": "2026-12-10",
+  "tags": ["web", "palette", "typography", "layout", "FORME"]
+}

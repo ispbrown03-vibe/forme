@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>FORME/ — Swipe Discovery</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Subtle tactile film/paper grain matching AI Stylist Hero -->
+  <svg class="grain-svg" aria-hidden="true">
+    <filter id="forme-grain">
+      <feTurbulence type="fractalNoise" baseFrequency="0.82" numOctaves="3" stitchTiles="stitch" />
+      <feColorMatrix type="saturate" values="0" />
+    </filter>
+    <rect width="100%" height="100%" filter="url(#forme-grain)" />
+  </svg>
+
+  <div class="viewport-shell">
+    <main class="discovery-screen" aria-label="FORME mobile clothing discovery">
+      <!-- Top Brand Bar matching Hero Header -->
+      <header class="site-bar">
+        <span class="wordmark">FORME/</span>
+        <div class="site-bar-right" aria-live="polite">
+          <span class="index-tag" id="deck-counter">(01 / 03)</span>
+          <span class="saved-box" id="liked-counter">LIKED 0</span>
+        </div>
+      </header>
+
+      <!-- Editorial Headline Strip -->
+      <div class="intro-strip">
+        <p class="section-num">(01) DISCOVERY</p>
+        <h1 class="headline">SWIPE. IT LEARNS YOUR EYE.</h1>
+      </div>
+
+      <!-- Framed Swipe Window directly matching Section (04) SWIPE -->
+      <section class="swipe-window" aria-label="Clothing card deck">
+        <div class="window-bar">
+          <span class="window-brand"><span class="sq-dot" aria-hidden="true"></span> FORME</span>
+          <span class="window-status" id="window-status">SWIPE TO TEACH IT</span>
+        </div>
+
+        <div class="window-body">
+          <!-- Active Card Wrapper with iconic stepped red stack lip -->
+          <div class="card-stack-wrap" id="card-stack-wrap">
+            <div class="stack-lip stack-lip--second" id="stack-third" aria-hidden="true"></div>
+            <div class="stack-lip stack-lip--first" id="stack-second" aria-hidden="true"></div>
+
+            <article class="garment-card" id="active-card" aria-label="Clothing item card">
+              <div class="photo-frame" id="media-bay">
+                <img
+                  id="card-image"
+                  class="card-image"
+                  src="./assets/card-01-vesper-lane.jpg"
+                  alt="Editorial portrait in Vesper Lane ink-blue oversized brushed mohair knit"
+                  draggable="false"
+                />
+                <span class="photo-caption" id="card-look">LOOK 001 / ANTWERP</span>
+                <div class="decision-badge decision-badge--like" id="stamp-like" aria-hidden="true">♥ LIKE</div>
+                <div class="decision-badge decision-badge--pass" id="stamp-pass" aria-hidden="true">× PASS</div>
+              </div>
+
+              <!-- Two-Column Specification Block matching VESPER LANE | INK-BLUE OVERSIZED KNIT -->
+              <div class="card-meta">
+                <div class="meta-left">
+                  <p class="brand-name" id="card-brand">VESPER<br />LANE</p>
+                  <p class="garment-price" id="card-price">$420</p>
+                </div>
+                <div class="meta-right">
+                  <h2 class="garment-title" id="card-name">INK-BLUE OVERSIZED KNIT</h2>
+                  <a
+                    id="card-retailer"
+                    class="retailer-link"
+                    href="./retailer.html?id=vesper-lane-knit"
+                    target="_blank"
+                    rel="noopener"
+                  >
+                    <span id="card-retailer-label">VESPERLANE.STUDIO</span>
+                    <span class="arrow-glyph" aria-hidden="true">↗</span>
+                  </a>
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <!-- End-of-Deck Curated Edit View (after 3rd card) -->
+          <section class="summary-view" id="summary-plate" hidden aria-label="Saved pieces summary">
+            <div class="summary-head">
+              <p class="section-num">(03 / 03 REVIEWED)</p>
+              <h2 class="summary-heading" id="summary-title">TASTE NOTED.</h2>
+              <p class="summary-copy" id="summary-subtitle">
+                Saved pieces from independent labels with direct retailer links.
+              </p>
+            </div>
+
+            <ul class="saved-list" id="saved-list"></ul>
+
+            <div class="summary-empty" id="summary-empty" hidden>
+              <p>NO PIECES SAVED IN THIS PASS. UNDO OR SWIPE THE DECK AGAIN.</p>
+            </div>
+
+            <div class="summary-controls">
+              <button type="button" class="forme-btn forme-btn--outline" id="summary-undo-btn">
+                UNDO
+              </button>
+              <button type="button" class="forme-btn forme-btn--solid" id="restart-btn">
+                SWIPE AGAIN →
+              </button>
+            </div>
+          </section>
+
+          <!-- Three Rectangular Action Buttons matching [UNDO] [× PASS] [♥ LIKE] -->
+          <div class="action-row" id="control-bar">
+            <button
+              type="button"
+              class="forme-btn forme-btn--outline"
+              id="undo-btn"
+              aria-label="Undo previous swipe"
+              disabled
+            >
+              UNDO
+            </button>
+            <button
+              type="button"
+              class="forme-btn forme-btn--outline"
+              id="pass-btn"
+              aria-label="Pass on this clothing piece"
+            >
+              <span aria-hidden="true">×</span> PASS
+            </button>
+            <button
+              type="button"
+              class="forme-btn forme-btn--solid"
+              id="like-btn"
+              aria-label="Like this clothing piece"
+            >
+              <span aria-hidden="true">♥</span> LIKE
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <footer class="bottom-note">
+        <span>TRY IT. BRANDS SHOWN ARE ILLUSTRATIVE.</span>
+        <span>LOCAL PASS 01</span>
+      </footer>
+    </main>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
