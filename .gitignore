@@ -4,3 +4,4 @@ node_modules/
 .env.local
 .DS_Store
 FORME image set.pdf
+data/local-dev-store.json

@@ -1,0 +1,148 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import React, { useState } from "react";
+
+export default function SignupPage() {
+  const router = useRouter();
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await fetch("/api/auth/signup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, email, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Could not create your account.");
+        setLoading(false);
+        return;
+      }
+      router.push("/onboarding");
+      router.refresh();
+    } catch {
+      setError("Network error while creating your account. Please retry.");
+      setLoading(false);
+    }
+  };
+
+  return (
+    <main className="discovery-screen discovery-screen--scroll" aria-label="Create FORME account">
+      <header className="site-bar">
+        <Link href="/" className="wordmark">
+          FORME/
+        </Link>
+        <Link href="/login" className="saved-box">
+          LOG IN
+        </Link>
+      </header>
+
+      <div className="intro-strip">
+        <div>
+          <p className="section-num">(02) ACCOUNT</p>
+          <h1 className="headline">START YOUR EDIT.</h1>
+        </div>
+      </div>
+
+      <section className="swipe-window">
+        <div className="window-bar">
+          <span className="window-brand">
+            <span className="sq-dot" aria-hidden="true" /> SIGN UP
+          </span>
+          <span>SAVE LIKES &amp; TASTE</span>
+        </div>
+
+        <div className="window-body">
+          <p className="summary-copy">
+            Create an account to save likes across sessions and teach FORME your eye.
+          </p>
+
+          {error && (
+            <div className="inline-notice inline-notice--error" role="alert" style={{ marginTop: 10 }}>
+              <span>{error}</span>
+            </div>
+          )}
+
+          <form className="panel-form" onSubmit={handleSubmit}>
+            <div className="field-group">
+              <label className="field-label" htmlFor="signup-name">
+                Name
+              </label>
+              <input
+                id="signup-name"
+                type="text"
+                required
+                autoComplete="name"
+                className="forme-input"
+                placeholder="Isabella"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </div>
+
+            <div className="field-group">
+              <label className="field-label" htmlFor="signup-email">
+                Email
+              </label>
+              <input
+                id="signup-email"
+                type="email"
+                required
+                autoComplete="email"
+                className="forme-input"
+                placeholder="you@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
+
+            <div className="field-group">
+              <label className="field-label" htmlFor="signup-password">
+                Password (8+ characters)
+              </label>
+              <input
+                id="signup-password"
+                type="password"
+                required
+                minLength={8}
+                autoComplete="new-password"
+                className="forme-input"
+                placeholder="At least 8 characters"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="forme-btn forme-btn--solid"
+              disabled={loading}
+              style={{ marginTop: 4 }}
+            >
+              {loading ? "CREATING ACCOUNT..." : "CREATE ACCOUNT →"}
+            </button>
+          </form>
+
+          <div style={{ marginTop: "auto", paddingTop: 14, display: "flex", justifyContent: "space-between" }}>
+            <Link href="/login" className="retailer-link">
+              ALREADY HAVE AN ACCOUNT? LOG IN
+            </Link>
+            <Link href="/" className="nav-link">
+              PREVIEW →
+            </Link>
+          </div>
+        </div>
+      </section>
+    </main>
+  );
+}

@@ -1,0 +1,84 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { getCurrentUser } from "@/lib/auth";
+import { rankUnseenProducts } from "@/lib/ranking";
+import {
+  getProductById,
+  getTasteProfile,
+  listProducts,
+  listUserSwipes,
+  recordSwipeDecision,
+} from "@/lib/store";
+
+const SwipeSchema = z.object({
+  productId: z.string().min(1),
+  decision: z.enum(["like", "pass"]),
+  clientRequestId: z.string().max(120).optional(),
+});
+
+export async function POST(request: Request) {
+  const user = await getCurrentUser();
+  if (!user) {
+    return NextResponse.json(
+      { error: "Sign in to save your swipes and preferences." },
+      { status: 401 }
+    );
+  }
+
+  try {
+    const body = await request.json();
+    const parsed = SwipeSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Invalid swipe payload." },
+        { status: 400 }
+      );
+    }
+
+    const product = await getProductById(parsed.data.productId);
+    if (!product) {
+      return NextResponse.json(
+        { error: "Product not found in catalog." },
+        { status: 404 }
+      );
+    }
+
+    const { swipe, deduplicated } = await recordSwipeDecision({
+      userId: user.id,
+      productId: parsed.data.productId,
+      decision: parsed.data.decision,
+      clientRequestId: parsed.data.clientRequestId,
+    });
+
+    const [{ products, mode }, swipes, taste] = await Promise.all([
+      listProducts({ activeOnly: true }),
+      listUserSwipes(user.id),
+      getTasteProfile(user.id),
+    ]);
+
+    const deck = rankUnseenProducts({
+      products,
+      swipes,
+      boardTags: taste.boardTags,
+    });
+
+    const savedCount = swipes.filter((s) => s.decision === "like").length;
+    const latest = swipes.length > 0 ? swipes[swipes.length - 1] : null;
+
+    return NextResponse.json({
+      swipe,
+      deduplicated,
+      mode,
+      savedCount,
+      swipedCount: swipes.length,
+      totalCatalog: products.length,
+      lastDecisionId: latest?.id ?? null,
+      deck,
+    });
+  } catch {
+    return NextResponse.json(
+      { error: "Could not save your swipe right now. Your card is still here—please retry." },
+      { status: 500 }
+    );
+  }
+}

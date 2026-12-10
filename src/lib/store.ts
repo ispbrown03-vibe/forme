@@ -1,0 +1,805 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { Pool } from "pg";
+import { LOOP01_FIXTURE_PRODUCTS } from "./fixtures";
+import type {
+  AuthUser,
+  BoardTagSummary,
+  DecisionType,
+  Product,
+  SwipeDecision,
+  TasteProfile,
+} from "./types";
+
+interface StoredUser extends AuthUser {
+  passwordHash: string;
+}
+
+interface StoredSession {
+  id: string;
+  userId: string;
+  tokenHash: string;
+  expiresAt: string;
+  createdAt: string;
+}
+
+interface StoredResetToken {
+  id: string;
+  userId: string;
+  tokenHash: string;
+  expiresAt: string;
+  usedAt?: string | null;
+  createdAt: string;
+}
+
+interface LocalDbSchema {
+  users: StoredUser[];
+  sessions: StoredSession[];
+  resetTokens: StoredResetToken[];
+  products: Product[];
+  swipeDecisions: SwipeDecision[];
+  tasteProfiles: Record<string, TasteProfile>;
+}
+
+let pgPool: Pool | null = null;
+
+export function isNeonConfigured(): boolean {
+  return Boolean(process.env.DATABASE_URL && process.env.DATABASE_URL.trim().length > 0);
+}
+
+export function getPgPool(): Pool {
+  if (!pgPool) {
+    pgPool = new Pool({
+      connectionString: process.env.DATABASE_URL,
+      ssl: process.env.DATABASE_URL?.includes("localhost")
+        ? undefined
+        : { rejectUnauthorized: false },
+    });
+  }
+  return pgPool;
+}
+
+function getLocalStorePath(): string {
+  return (
+    process.env.FORME_LOCAL_STORE_PATH ||
+    path.join(process.cwd(), "data", "local-dev-store.json")
+  );
+}
+
+function readLocalDb(): LocalDbSchema {
+  const filePath = getLocalStorePath();
+  if (!fs.existsSync(filePath)) {
+    const initial: LocalDbSchema = {
+      users: [],
+      sessions: [],
+      resetTokens: [],
+      products: [...LOOP01_FIXTURE_PRODUCTS],
+      swipeDecisions: [],
+      tasteProfiles: {},
+    };
+    writeLocalDb(initial);
+    return initial;
+  }
+  const raw = fs.readFileSync(filePath, "utf8");
+  const parsed = JSON.parse(raw) as LocalDbSchema;
+  if (!Array.isArray(parsed.products) || parsed.products.length === 0) {
+    parsed.products = [...LOOP01_FIXTURE_PRODUCTS];
+  }
+  return parsed;
+}
+
+function writeLocalDb(data: LocalDbSchema): void {
+  const filePath = getLocalStorePath();
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmpPath = `${filePath}.${crypto.randomBytes(4).toString("hex")}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), "utf8");
+  fs.renameSync(tmpPath, filePath);
+}
+
+function mapProductRow(row: Record<string, unknown>): Product {
+  return {
+    id: String(row.id),
+    retailer: String(row.retailer),
+    retailerItemKey: String(row.retailer_item_key),
+    canonicalUrl: String(row.canonical_url),
+    brand: String(row.brand),
+    name: String(row.name),
+    imageUrl: String(row.image_url),
+    priceCents: Number(row.price_cents),
+    currency: String(row.currency),
+    category: String(row.category),
+    color: String(row.color),
+    tags: Array.isArray(row.tags) ? row.tags.map(String) : [],
+    active: Boolean(row.active),
+    priceCheckedAt: String(row.price_checked_at).slice(0, 10),
+    isDemo: Boolean(row.is_demo),
+    lookLabel: row.look_label ? String(row.look_label) : undefined,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Users, Sessions, Password Recovery
+// ---------------------------------------------------------------------------
+
+export async function createUser(params: {
+  email: string;
+  name: string;
+  passwordHash: string;
+}): Promise<AuthUser> {
+  const email = params.email.trim().toLowerCase();
+  const id = `usr_${crypto.randomUUID()}`;
+  const createdAt = new Date().toISOString();
+
+  if (isNeonConfigured()) {
+    const pool = getPgPool();
+    const res = await pool.query(
+      `INSERT INTO users (id, email, name, password_hash, created_at)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id, email, name, created_at`,
+      [id, email, params.name.trim(), params.passwordHash, createdAt]
+    );
+    const r = res.rows[0];
+    return {
+      id: r.id,
+      email: r.email,
+      name: r.name,
+      createdAt: new Date(r.created_at).toISOString(),
+    };
+  }
+
+  const db = readLocalDb();
+  if (db.users.some((u) => u.email === email)) {
+    throw new Error("EMAIL_EXISTS");
+  }
+  const user: StoredUser = {
+    id,
+    email,
+    name: params.name.trim(),
+    passwordHash: params.passwordHash,
+    createdAt,
+  };
+  db.users.push(user);
+  writeLocalDb(db);
+  return { id: user.id, email: user.email, name: user.name, createdAt: user.createdAt };
+}
+
+export async function findUserByEmail(email: string): Promise<StoredUser | null> {
+  const normalized = email.trim().toLowerCase();
+  if (isNeonConfigured()) {
+    const pool = getPgPool();
+    const res = await pool.query(
+      `SELECT id, email, name, password_hash, created_at FROM users WHERE email = $1`,
+      [normalized]
+    );
+    if (res.rowCount === 0) return null;
+    const r = res.rows[0];
+    return {
+      id: r.id,
+      email: r.email,
+      name: r.name,
+      passwordHash: r.password_hash,
+      createdAt: new Date(r.created_at).toISOString(),
+    };
+  }
+
+  const db = readLocalDb();
+  return db.users.find((u) => u.email === normalized) ?? null;
+}
+
+export async function findUserById(id: string): Promise<AuthUser | null> {
+  if (isNeonConfigured()) {
+    const pool = getPgPool();
+    const res = await pool.query(
+      `SELECT id, email, name, created_at FROM users WHERE id = $1`,
+      [id]
+    );
+    if (res.rowCount === 0) return null;
+    const r = res.rows[0];
+    return {
+      id: r.id,
+      email: r.email,
+      name: r.name,
+      createdAt: new Date(r.created_at).toISOString(),
+    };
+  }
+  const db = readLocalDb();
+  const u = db.users.find((x) => x.id === id);
+  return u ? { id: u.id, email: u.email, name: u.name, createdAt: u.createdAt } : null;
+}
+
+export async function updateUserPassword(userId: string, passwordHash: string): Promise<void> {
+  if (isNeonConfigured()) {
+    const pool = getPgPool();
+    await pool.query(`UPDATE users SET password_hash = $1 WHERE id = $2`, [
+      passwordHash,
+      userId,
+    ]);
+    return;
+  }
+  const db = readLocalDb();
+  const u = db.users.find((x) => x.id === userId);
+  if (u) {
+    u.passwordHash = passwordHash;
+    writeLocalDb(db);
+  }
+}
+
+export async function createSession(
+  userId: string,
+  tokenHash: string,
+  expiresAt: Date
+): Promise<void> {
+  const id = `ses_${crypto.randomUUID()}`;
+  const createdAt = new Date().toISOString();
+  if (isNeonConfigured()) {
+    const pool = getPgPool();
+    await pool.query(
+      `INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [id, userId, tokenHash, expiresAt.toISOString(), createdAt]
+    );
+    return;
+  }
+  const db = readLocalDb();
+  db.sessions.push({
+    id,
+    userId,
+    tokenHash,
+    expiresAt: expiresAt.toISOString(),
+    createdAt,
+  });
+  writeLocalDb(db);
+}
+
+export async function findSessionUserByTokenHash(
+  tokenHash: string
+): Promise<AuthUser | null> {
+  const now = new Date();
+  if (isNeonConfigured()) {
+    const pool = getPgPool();
+    const res = await pool.query(
+      `SELECT u.id, u.email, u.name, u.created_at
+       FROM sessions s
+       JOIN users u ON u.id = s.user_id
+       WHERE s.token_hash = $1 AND s.expires_at > NOW()`,
+      [tokenHash]
+    );
+    if (res.rowCount === 0) return null;
+    const r = res.rows[0];
+    return {
+      id: r.id,
+      email: r.email,
+      name: r.name,
+      createdAt: new Date(r.created_at).toISOString(),
+    };
+  }
+  const db = readLocalDb();
+  const ses = db.sessions.find(
+    (s) => s.tokenHash === tokenHash && new Date(s.expiresAt) > now
+  );
+  if (!ses) return null;
+  const u = db.users.find((x) => x.id === ses.userId);
+  return u ? { id: u.id, email: u.email, name: u.name, createdAt: u.createdAt } : null;
+}
+
+export async function deleteSessionByTokenHash(tokenHash: string): Promise<void> {
+  if (isNeonConfigured()) {
+    const pool = getPgPool();
+    await pool.query(`DELETE FROM sessions WHERE token_hash = $1`, [tokenHash]);
+    return;
+  }
+  const db = readLocalDb();
+  db.sessions = db.sessions.filter((s) => s.tokenHash !== tokenHash);
+  writeLocalDb(db);
+}
+
+export async function createPasswordResetToken(
+  userId: string,
+  tokenHash: string,
+  expiresAt: Date
+): Promise<void> {
+  const id = `rst_${crypto.randomUUID()}`;
+  const createdAt = new Date().toISOString();
+  if (isNeonConfigured()) {
+    const pool = getPgPool();
+    await pool.query(
+      `INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at, created_at)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [id, userId, tokenHash, expiresAt.toISOString(), createdAt]
+    );
+    return;
+  }
+  const db = readLocalDb();
+  db.resetTokens.push({
+    id,
+    userId,
+    tokenHash,
+    expiresAt: expiresAt.toISOString(),
+    usedAt: null,
+    createdAt,
+  });
+  writeLocalDb(db);
+}
+
+export async function consumePasswordResetToken(
+  tokenHash: string
+): Promise<{ ok: true; userId: string } | { ok: false; reason: "invalid" | "expired" }> {
+  const now = new Date();
+  if (isNeonConfigured()) {
+    const pool = getPgPool();
+    const res = await pool.query(
+      `SELECT id, user_id, expires_at, used_at FROM password_reset_tokens WHERE token_hash = $1`,
+      [tokenHash]
+    );
+    if (res.rowCount === 0) return { ok: false, reason: "invalid" };
+    const r = res.rows[0];
+    if (r.used_at || new Date(r.expires_at) <= now) {
+      return { ok: false, reason: "expired" };
+    }
+    await pool.query(
+      `UPDATE password_reset_tokens SET used_at = NOW() WHERE id = $1`,
+      [r.id]
+    );
+    return { ok: true, userId: r.user_id };
+  }
+
+  const db = readLocalDb();
+  const tok = db.resetTokens.find((t) => t.tokenHash === tokenHash);
+  if (!tok) return { ok: false, reason: "invalid" };
+  if (tok.usedAt || new Date(tok.expiresAt) <= now) {
+    return { ok: false, reason: "expired" };
+  }
+  tok.usedAt = now.toISOString();
+  writeLocalDb(db);
+  return { ok: true, userId: tok.userId };
+}
+
+// ---------------------------------------------------------------------------
+// Products Catalog
+// ---------------------------------------------------------------------------
+
+export async function listProducts(options?: {
+  includeDemo?: boolean;
+  activeOnly?: boolean;
+}): Promise<{ products: Product[]; mode: "live-catalog" | "fixtures" }> {
+  const activeOnly = options?.activeOnly ?? true;
+  let all: Product[];
+
+  if (isNeonConfigured()) {
+    const pool = getPgPool();
+    const res = await pool.query(
+      `SELECT * FROM products ${activeOnly ? "WHERE active = TRUE" : ""} ORDER BY created_at ASC, id ASC`
+    );
+    all = res.rows.map(mapProductRow);
+  } else {
+    const db = readLocalDb();
+    all = activeOnly ? db.products.filter((p) => p.active) : [...db.products];
+  }
+
+  const nonDemo = all.filter((p) => !p.isDemo);
+  if (nonDemo.length > 0 && !options?.includeDemo) {
+    return { products: nonDemo, mode: "live-catalog" };
+  }
+  if (all.length > 0) {
+    return { products: all, mode: nonDemo.length > 0 ? "live-catalog" : "fixtures" };
+  }
+  return { products: [...LOOP01_FIXTURE_PRODUCTS], mode: "fixtures" };
+}
+
+export async function getProductById(id: string): Promise<Product | null> {
+  if (isNeonConfigured()) {
+    const pool = getPgPool();
+    const res = await pool.query(`SELECT * FROM products WHERE id = $1`, [id]);
+    if (res.rowCount === 0) return null;
+    return mapProductRow(res.rows[0]);
+  }
+  const db = readLocalDb();
+  return (
+    db.products.find((p) => p.id === id) ??
+    LOOP01_FIXTURE_PRODUCTS.find((p) => p.id === id) ??
+    null
+  );
+}
+
+export async function upsertCatalogProductsTransactionally(
+  items: Product[]
+): Promise<{ inserted: number; updated: number; totalNonDemo: number }> {
+  if (isNeonConfigured()) {
+    const pool = getPgPool();
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      let inserted = 0;
+      let updated = 0;
+      for (const item of items) {
+        const res = await client.query(
+          `INSERT INTO products (
+             id, retailer, retailer_item_key, canonical_url, brand, name, image_url,
+             price_cents, currency, category, color, tags, active, price_checked_at, is_demo, look_label
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15,$16)
+           ON CONFLICT (retailer, retailer_item_key) DO UPDATE SET
+             canonical_url = EXCLUDED.canonical_url,
+             brand = EXCLUDED.brand,
+             name = EXCLUDED.name,
+             image_url = EXCLUDED.image_url,
+             price_cents = EXCLUDED.price_cents,
+             currency = EXCLUDED.currency,
+             category = EXCLUDED.category,
+             color = EXCLUDED.color,
+             tags = EXCLUDED.tags,
+             active = EXCLUDED.active,
+             price_checked_at = EXCLUDED.price_checked_at,
+             is_demo = EXCLUDED.is_demo,
+             look_label = EXCLUDED.look_label,
+             updated_at = NOW()
+           RETURNING (xmax = 0) AS was_inserted`,
+          [
+            item.id,
+            item.retailer,
+            item.retailerItemKey,
+            item.canonicalUrl,
+            item.brand,
+            item.name,
+            item.imageUrl,
+            item.priceCents,
+            item.currency,
+            item.category,
+            item.color,
+            JSON.stringify(item.tags),
+            item.active,
+            item.priceCheckedAt,
+            item.isDemo,
+            item.lookLabel ?? null,
+          ]
+        );
+        if (res.rows[0]?.was_inserted) inserted += 1;
+        else updated += 1;
+      }
+      const countRes = await client.query(
+        `SELECT COUNT(*)::int AS cnt FROM products WHERE is_demo = FALSE`
+      );
+      await client.query("COMMIT");
+      return { inserted, updated, totalNonDemo: countRes.rows[0].cnt };
+    } catch (err) {
+      await client.query("ROLLBACK");
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  const db = readLocalDb();
+  const nextProducts = [...db.products];
+  let inserted = 0;
+  let updated = 0;
+
+  for (const item of items) {
+    const idx = nextProducts.findIndex(
+      (p) =>
+        p.retailer.toLowerCase() === item.retailer.toLowerCase() &&
+        p.retailerItemKey === item.retailerItemKey
+    );
+    if (idx >= 0) {
+      nextProducts[idx] = { ...item, id: nextProducts[idx].id };
+      updated += 1;
+    } else {
+      nextProducts.push(item);
+      inserted += 1;
+    }
+  }
+
+  db.products = nextProducts;
+  writeLocalDb(db);
+  return {
+    inserted,
+    updated,
+    totalNonDemo: db.products.filter((p) => !p.isDemo).length,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Swipe Decisions & Saved
+// ---------------------------------------------------------------------------
+
+export async function listUserSwipes(userId: string): Promise<SwipeDecision[]> {
+  if (isNeonConfigured()) {
+    const pool = getPgPool();
+    const res = await pool.query(
+      `SELECT id, user_id, product_id, decision, client_request_id, created_at, updated_at
+       FROM swipe_decisions
+       WHERE user_id = $1
+       ORDER BY created_at ASC, id ASC`,
+      [userId]
+    );
+    return res.rows.map((r) => ({
+      id: r.id,
+      userId: r.user_id,
+      productId: r.product_id,
+      decision: r.decision as DecisionType,
+      clientRequestId: r.client_request_id ?? undefined,
+      createdAt: new Date(r.created_at).toISOString(),
+      updatedAt: new Date(r.updated_at).toISOString(),
+    }));
+  }
+
+  const db = readLocalDb();
+  return db.swipeDecisions
+    .filter((s) => s.userId === userId)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+export async function recordSwipeDecision(params: {
+  userId: string;
+  productId: string;
+  decision: DecisionType;
+  clientRequestId?: string;
+}): Promise<{ swipe: SwipeDecision; deduplicated: boolean }> {
+  const now = new Date().toISOString();
+
+  if (isNeonConfigured()) {
+    const pool = getPgPool();
+    const existing = await pool.query(
+      `SELECT id, user_id, product_id, decision, client_request_id, created_at, updated_at
+       FROM swipe_decisions
+       WHERE user_id = $1 AND product_id = $2`,
+      [params.userId, params.productId]
+    );
+    if (existing.rowCount && existing.rowCount > 0) {
+      const row = existing.rows[0];
+      if (row.decision === params.decision) {
+        return {
+          deduplicated: true,
+          swipe: {
+            id: row.id,
+            userId: row.user_id,
+            productId: row.product_id,
+            decision: row.decision as DecisionType,
+            clientRequestId: row.client_request_id ?? undefined,
+            createdAt: new Date(row.created_at).toISOString(),
+            updatedAt: new Date(row.updated_at).toISOString(),
+          },
+        };
+      }
+      const updated = await pool.query(
+        `UPDATE swipe_decisions
+         SET decision = $1, client_request_id = $2, updated_at = NOW()
+         WHERE id = $3
+         RETURNING id, user_id, product_id, decision, client_request_id, created_at, updated_at`,
+        [params.decision, params.clientRequestId ?? null, row.id]
+      );
+      const r = updated.rows[0];
+      return {
+        deduplicated: false,
+        swipe: {
+          id: r.id,
+          userId: r.user_id,
+          productId: r.product_id,
+          decision: r.decision as DecisionType,
+          clientRequestId: r.client_request_id ?? undefined,
+          createdAt: new Date(r.created_at).toISOString(),
+          updatedAt: new Date(r.updated_at).toISOString(),
+        },
+      };
+    }
+
+    const id = `swp_${crypto.randomUUID()}`;
+    const inserted = await pool.query(
+      `INSERT INTO swipe_decisions (id, user_id, product_id, decision, client_request_id, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $6)
+       RETURNING id, user_id, product_id, decision, client_request_id, created_at, updated_at`,
+      [id, params.userId, params.productId, params.decision, params.clientRequestId ?? null, now]
+    );
+    const r = inserted.rows[0];
+    return {
+      deduplicated: false,
+      swipe: {
+        id: r.id,
+        userId: r.user_id,
+        productId: r.product_id,
+        decision: r.decision as DecisionType,
+        clientRequestId: r.client_request_id ?? undefined,
+        createdAt: new Date(r.created_at).toISOString(),
+        updatedAt: new Date(r.updated_at).toISOString(),
+      },
+    };
+  }
+
+  const db = readLocalDb();
+  const existing = db.swipeDecisions.find(
+    (s) => s.userId === params.userId && s.productId === params.productId
+  );
+  if (existing) {
+    if (existing.decision === params.decision) {
+      return { swipe: existing, deduplicated: true };
+    }
+    existing.decision = params.decision;
+    existing.clientRequestId = params.clientRequestId;
+    existing.updatedAt = now;
+    writeLocalDb(db);
+    return { swipe: existing, deduplicated: false };
+  }
+
+  const swipe: SwipeDecision = {
+    id: `swp_${crypto.randomUUID()}`,
+    userId: params.userId,
+    productId: params.productId,
+    decision: params.decision,
+    clientRequestId: params.clientRequestId,
+    createdAt: now,
+    updatedAt: now,
+  };
+  db.swipeDecisions.push(swipe);
+  writeLocalDb(db);
+  return { swipe, deduplicated: false };
+}
+
+/**
+ * Stale-safe Undo:
+ * Only removes the user's latest confirmed swipe if expectedDecisionId matches it.
+ */
+export async function undoLatestSwipe(params: {
+  userId: string;
+  expectedDecisionId?: string;
+}): Promise<
+  | { ok: true; undone: SwipeDecision }
+  | { ok: false; reason: "empty" | "stale"; latestDecisionId?: string }
+> {
+  if (isNeonConfigured()) {
+    const pool = getPgPool();
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const latestRes = await client.query(
+        `SELECT id, user_id, product_id, decision, client_request_id, created_at, updated_at
+         FROM swipe_decisions
+         WHERE user_id = $1
+         ORDER BY created_at DESC, id DESC
+         LIMIT 1
+         FOR UPDATE`,
+        [params.userId]
+      );
+      if (latestRes.rowCount === 0) {
+        await client.query("ROLLBACK");
+        return { ok: false, reason: "empty" };
+      }
+      const latest = latestRes.rows[0];
+      if (params.expectedDecisionId && latest.id !== params.expectedDecisionId) {
+        await client.query("ROLLBACK");
+        return { ok: false, reason: "stale", latestDecisionId: latest.id };
+      }
+      await client.query(`DELETE FROM swipe_decisions WHERE id = $1`, [latest.id]);
+      await client.query("COMMIT");
+      return {
+        ok: true,
+        undone: {
+          id: latest.id,
+          userId: latest.user_id,
+          productId: latest.product_id,
+          decision: latest.decision as DecisionType,
+          clientRequestId: latest.client_request_id ?? undefined,
+          createdAt: new Date(latest.created_at).toISOString(),
+          updatedAt: new Date(latest.updated_at).toISOString(),
+        },
+      };
+    } catch (err) {
+      await client.query("ROLLBACK");
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  const db = readLocalDb();
+  const userSwipes = db.swipeDecisions
+    .filter((s) => s.userId === params.userId)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  if (userSwipes.length === 0) {
+    return { ok: false, reason: "empty" };
+  }
+  const latest = userSwipes[0];
+  if (params.expectedDecisionId && latest.id !== params.expectedDecisionId) {
+    return { ok: false, reason: "stale", latestDecisionId: latest.id };
+  }
+
+  db.swipeDecisions = db.swipeDecisions.filter((s) => s.id !== latest.id);
+  writeLocalDb(db);
+  return { ok: true, undone: latest };
+}
+
+export async function listSavedProducts(userId: string): Promise<Product[]> {
+  const swipes = await listUserSwipes(userId);
+  const likedIds = swipes
+    .filter((s) => s.decision === "like")
+    .reverse()
+    .map((s) => s.productId);
+
+  if (likedIds.length === 0) return [];
+  const { products } = await listProducts({ includeDemo: true, activeOnly: false });
+  const byId = new Map(products.map((p) => [p.id, p]));
+  return likedIds.map((id) => byId.get(id)).filter((p): p is Product => Boolean(p));
+}
+
+// ---------------------------------------------------------------------------
+// Taste Profiles (Pinterest Board Tags)
+// ---------------------------------------------------------------------------
+
+const EMPTY_SUMMARY: BoardTagSummary = {
+  style: [],
+  color: [],
+  category: [],
+  silhouette: [],
+};
+
+export async function getTasteProfile(userId: string): Promise<TasteProfile> {
+  if (isNeonConfigured()) {
+    const pool = getPgPool();
+    const res = await pool.query(
+      `SELECT user_id, board_tags, board_summary, board_status, updated_at
+       FROM taste_profiles WHERE user_id = $1`,
+      [userId]
+    );
+    if (res.rowCount && res.rowCount > 0) {
+      const r = res.rows[0];
+      return {
+        userId: r.user_id,
+        boardTags: (r.board_tags as Record<string, number>) || {},
+        boardSummary: (r.board_summary as BoardTagSummary) || { ...EMPTY_SUMMARY },
+        boardStatus: r.board_status as TasteProfile["boardStatus"],
+        updatedAt: new Date(r.updated_at).toISOString(),
+      };
+    }
+    return {
+      userId,
+      boardTags: {},
+      boardSummary: { ...EMPTY_SUMMARY },
+      boardStatus: "none",
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  const db = readLocalDb();
+  return (
+    db.tasteProfiles[userId] ?? {
+      userId,
+      boardTags: {},
+      boardSummary: { ...EMPTY_SUMMARY },
+      boardStatus: "none",
+      updatedAt: new Date().toISOString(),
+    }
+  );
+}
+
+export async function saveTasteProfile(profile: TasteProfile): Promise<TasteProfile> {
+  const updated: TasteProfile = {
+    ...profile,
+    updatedAt: new Date().toISOString(),
+  };
+
+  if (isNeonConfigured()) {
+    const pool = getPgPool();
+    await pool.query(
+      `INSERT INTO taste_profiles (user_id, board_tags, board_summary, board_status, updated_at)
+       VALUES ($1, $2::jsonb, $3::jsonb, $4, $5)
+       ON CONFLICT (user_id) DO UPDATE SET
+         board_tags = EXCLUDED.board_tags,
+         board_summary = EXCLUDED.board_summary,
+         board_status = EXCLUDED.board_status,
+         updated_at = EXCLUDED.updated_at`,
+      [
+        updated.userId,
+        JSON.stringify(updated.boardTags),
+        JSON.stringify(updated.boardSummary),
+        updated.boardStatus,
+        updated.updatedAt,
+      ]
+    );
+    return updated;
+  }
+
+  const db = readLocalDb();
+  db.tasteProfiles[updated.userId] = updated;
+  writeLocalDb(db);
+  return updated;
+}

@@ -1,0 +1,64 @@
+export type DecisionType = "like" | "pass";
+
+export interface Product {
+  id: string;
+  retailer: string;
+  retailerItemKey: string;
+  canonicalUrl: string;
+  brand: string;
+  name: string;
+  imageUrl: string;
+  priceCents: number;
+  currency: string;
+  category: string;
+  color: string;
+  tags: string[];
+  active: boolean;
+  priceCheckedAt: string;
+  isDemo: boolean;
+  lookLabel?: string;
+}
+
+export interface SwipeDecision {
+  id: string;
+  userId: string;
+  productId: string;
+  decision: DecisionType;
+  clientRequestId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BoardTagSummary {
+  style: string[];
+  color: string[];
+  category: string[];
+  silhouette: string[];
+}
+
+export interface TasteProfile {
+  userId: string;
+  boardTags: Record<string, number>; // normalized tag -> 0..2
+  boardSummary: BoardTagSummary;
+  boardStatus: "none" | "skipped" | "analyzed";
+  updatedAt: string;
+}
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string;
+  createdAt: string;
+}
+
+export interface StylistFilters {
+  rawQuery: string;
+  category?: string;
+  color?: string;
+  maxPriceCents?: number;
+  minPriceCents?: number;
+  currency?: string;
+  tags?: string[];
+  source: "model" | "deterministic-fallback";
+  warning?: string;
+}
