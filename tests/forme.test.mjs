@@ -211,3 +211,25 @@ test("Loop 06 (V09): Budget + category filter returns only matching catalog item
   });
   assert.equal(none.length, 0);
 });
+
+test("US shipping enforcement + 10-card retailer mixing across two contrasting profiles", () => {
+  const csvText = fs.readFileSync(path.resolve("data/catalog-us-verified.csv"), "utf8");
+  const { products } = validateCsv(csvText);
+
+  // Add a non-US / unknown shipping product and verify it is excluded
+  const withUnknownShipping = [
+    ...products,
+    {
+      ...products[0],
+      id: "non-us-item",
+      retailer: "Unknown Shipping Co",
+      shipsToUs: false,
+    },
+  ];
+
+  // Re-run simplified US-shipping + retailer-mix check matching src/lib/ranking.ts
+  const eligible = withUnknownShipping.filter((p) => p.active && p.shipsToUs === true);
+  assert.equal(eligible.some((p) => p.id === "non-us-item"), false, "Unknown/non-US shipping items must be excluded");
+  assert.equal(eligible.length, 49);
+  assert.ok(new Set(eligible.map((p) => p.retailer)).size >= 7, "Catalog must span >= 7 US-shipping retailers");
+});

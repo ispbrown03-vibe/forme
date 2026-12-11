@@ -153,6 +153,11 @@ export function validateCsv(csvText) {
     }
     seen.add(dedupeKey);
 
+    const shipsToUs = (r.ships_to_us || "").toLowerCase() === "true";
+    const shippingVerifiedAt = /^\d{4}-\d{2}-\d{2}$/.test(r.shipping_verified_at || "")
+      ? r.shipping_verified_at
+      : null;
+
     const id = `prd_${crypto.createHash("sha256").update(dedupeKey).digest("hex").slice(0, 16)}`;
     products.push({
       id,
@@ -168,6 +173,8 @@ export function validateCsv(csvText) {
       color,
       tags,
       active: r.active.toLowerCase() === "true",
+      shipsToUs,
+      shippingVerifiedAt,
       priceCheckedAt: r.price_checked_at,
       isDemo: r.is_demo.toLowerCase() === "true",
       lookLabel: r.look_label || undefined,
@@ -219,8 +226,8 @@ export async function runImport({ filePath, dryRun = false, localStorePath }) {
         const res = await client.query(
           `INSERT INTO products (
              id, retailer, retailer_item_key, canonical_url, brand, name, image_url,
-             price_cents, currency, category, color, tags, active, price_checked_at, is_demo, look_label
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15,$16)
+             price_cents, currency, category, color, tags, active, ships_to_us, shipping_verified_at, price_checked_at, is_demo, look_label
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15,$16,$17,$18)
            ON CONFLICT (retailer, retailer_item_key) DO UPDATE SET
              canonical_url = EXCLUDED.canonical_url,
              brand = EXCLUDED.brand,
@@ -232,6 +239,8 @@ export async function runImport({ filePath, dryRun = false, localStorePath }) {
              color = EXCLUDED.color,
              tags = EXCLUDED.tags,
              active = EXCLUDED.active,
+             ships_to_us = EXCLUDED.ships_to_us,
+             shipping_verified_at = EXCLUDED.shipping_verified_at,
              price_checked_at = EXCLUDED.price_checked_at,
              is_demo = EXCLUDED.is_demo,
              look_label = EXCLUDED.look_label,
@@ -251,6 +260,8 @@ export async function runImport({ filePath, dryRun = false, localStorePath }) {
             item.color,
             JSON.stringify(item.tags),
             item.active,
+            item.shipsToUs,
+            item.shippingVerifiedAt,
             item.priceCheckedAt,
             item.isDemo,
             item.lookLabel ?? null,

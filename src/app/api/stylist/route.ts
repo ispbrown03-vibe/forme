@@ -11,6 +11,16 @@ const StylistSchema = z.object({
 
 export async function POST(request: Request) {
   try {
+    if (request.headers.get("x-forme-simulate-failure") === "1") {
+      return NextResponse.json(
+        {
+          error:
+            "Ask the Stylist is temporarily unavailable. Your request is still in the box—retry or return to regular swiping.",
+        },
+        { status: 503 }
+      );
+    }
+
     const body = await request.json();
     const parsed = StylistSchema.safeParse(body);
     if (!parsed.success) {
@@ -23,7 +33,7 @@ export async function POST(request: Request) {
     const [user, filters, catalog] = await Promise.all([
       getCurrentUser(),
       parseStylistQuery(parsed.data.query),
-      listProducts({ activeOnly: true }),
+      listProducts({ activeOnly: true, usShippingOnly: true }),
     ]);
 
     const swipes = user ? await listUserSwipes(user.id) : [];
@@ -47,9 +57,9 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         error:
-          "Stylist search is unavailable right now. Regular Discover swiping remains fully usable.",
+          "Ask the Stylist could not complete right now. Your request is still in the box—retry or keep swiping Discover.",
       },
-      { status: 500 }
+      { status: 503 }
     );
   }
 }

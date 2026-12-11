@@ -181,6 +181,10 @@ export function validateCatalogCsv(csvText: string): CsvValidationResult {
       color,
       tags: Array.from(new Set(tags)),
       active,
+      shipsToUs: (row.ships_to_us || "").toLowerCase() === "true",
+      shippingVerifiedAt: /^\d{4}-\d{2}-\d{2}$/.test(row.shipping_verified_at || "")
+        ? row.shipping_verified_at
+        : undefined,
       priceCheckedAt,
       isDemo,
       lookLabel: row.look_label || undefined,

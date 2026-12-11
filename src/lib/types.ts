@@ -14,6 +14,8 @@ export interface Product {
   color: string;
   tags: string[];
   active: boolean;
+  shipsToUs: boolean;
+  shippingVerifiedAt?: string;
   priceCheckedAt: string;
   isDemo: boolean;
   lookLabel?: string;

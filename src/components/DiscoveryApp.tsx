@@ -128,6 +128,7 @@ export default function DiscoveryApp({
   // Stylist Search state
   const [stylistQuery, setStylistQuery] = useState<string>("");
   const [stylistLoading, setStylistLoading] = useState<boolean>(false);
+  const [stylistError, setStylistError] = useState<string | null>(null);
   const [activeFilters, setActiveFilters] = useState<StylistFilters | null>(null);
   const [preSearchDeck, setPreSearchDeck] = useState<Product[] | null>(null);
 
@@ -530,12 +531,12 @@ export default function DiscoveryApp({
     setNotice(null);
   };
 
-  const handleStylistSearch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const q = stylistQuery.trim();
+  const runStylistRequest = async (queryText: string) => {
+    const q = queryText.trim();
     if (!q || stylistLoading) return;
 
     setStylistLoading(true);
+    setStylistError(null);
     setNotice(null);
     setWriteError(null);
     setLookSession(null);
@@ -548,9 +549,9 @@ export default function DiscoveryApp({
       });
       const data = await res.json();
       if (!res.ok) {
-        setNotice(
+        setStylistError(
           data.error ||
-            "Stylist search failed. Regular Discover swiping is still available."
+            "Ask the Stylist failed. Your request is still in the box—retry or keep swiping."
         );
         return;
       }
@@ -565,17 +566,22 @@ export default function DiscoveryApp({
         setNotice(data.filters.warning);
       }
     } catch {
-      setNotice(
-        "Stylist request could not complete. Regular Discover swiping remains usable."
+      setStylistError(
+        "Network error reaching Ask the Stylist. Your request is preserved—retry or continue swiping."
       );
     } finally {
       setStylistLoading(false);
     }
   };
 
+  const handleStylistSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await runStylistRequest(stylistQuery);
+  };
+
   const clearStylistFilter = async () => {
     setActiveFilters(null);
-    setStylistQuery("");
+    setStylistError(null);
     setNotice(null);
     setStatusText("SWIPE TO TEACH IT");
     if (preSearchDeck) {
@@ -618,7 +624,73 @@ export default function DiscoveryApp({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [activeCard, canUndo, commitSwipe, handleUndo]);
 
+  // iPhone Safari native touch tracking (non-passive touchmove prevents scroll hijack mid-swipe)
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!el) return;
+
+    let touchState: {
+      startX: number;
+      startY: number;
+      dx: number;
+      locked: boolean;
+    } | null = null;
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (isBusy || !activeCard || e.touches.length !== 1) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("a, button")) return;
+      const t = e.touches[0];
+      touchState = { startX: t.clientX, startY: t.clientY, dx: 0, locked: false };
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (!touchState || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const dx = t.clientX - touchState.startX;
+      const dy = t.clientY - touchState.startY;
+      if (!touchState.locked) {
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+        if (Math.abs(dy) > Math.abs(dx)) {
+          touchState = null;
+          return;
+        }
+        touchState.locked = true;
+      }
+      e.preventDefault();
+      touchState.dx = dx;
+      setDragDx(dx);
+    };
+
+    const onTouchEnd = () => {
+      if (!touchState) return;
+      const { dx, locked } = touchState;
+      touchState = null;
+      if (!locked) return;
+      if (dx >= 76) {
+        commitSwipe("like");
+      } else if (dx <= -76) {
+        commitSwipe("pass");
+      } else {
+        setDragDx(0);
+      }
+    };
+
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    el.addEventListener("touchend", onTouchEnd, { passive: true });
+    el.addEventListener("touchcancel", onTouchEnd, { passive: true });
+
+    return () => {
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchEnd);
+    };
+  }, [activeCard, commitSwipe, isBusy]);
+
   const onPointerDown = (e: React.PointerEvent<HTMLElement>) => {
+    if (e.pointerType === "touch") return; // handled by non-passive Safari touch listeners above
     if (isBusy || !activeCard) return;
     if ((e.target as HTMLElement).closest("a, button")) return;
     if (e.button !== 0) return;
@@ -893,6 +965,28 @@ export default function DiscoveryApp({
           >
             CLEAR
           </button>
+        </div>
+      )}
+
+      {stylistError && (
+        <div className="inline-notice inline-notice--error" role="alert">
+          <span>{stylistError}</span>
+          <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
+            <button
+              type="button"
+              className="filter-clear-btn"
+              onClick={() => runStylistRequest(stylistQuery)}
+            >
+              RETRY
+            </button>
+            <button
+              type="button"
+              className="filter-clear-btn"
+              onClick={() => setStylistError(null)}
+            >
+              DISMISS
+            </button>
+          </div>
         </div>
       )}
 

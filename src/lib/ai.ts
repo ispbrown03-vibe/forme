@@ -93,7 +93,10 @@ export function isModelKeyConfigured(): boolean {
   return hasGeminiKey() || hasOpenAiKey();
 }
 
-export function normalizeBoardSummary(raw: Partial<BoardTagSummary>): {
+export function normalizeBoardSummary(
+  raw: Partial<BoardTagSummary>,
+  allowCustom = false
+): {
   summary: BoardTagSummary;
   boardTags: Record<string, number>;
 } {
@@ -102,11 +105,12 @@ export function normalizeBoardSummary(raw: Partial<BoardTagSummary>): {
     const out: string[] = [];
     for (const item of items ?? []) {
       const t = normalizeTag(item);
-      if (allowedSet.has(t) && !out.includes(t)) {
+      if (!t) continue;
+      if ((allowCustom || allowedSet.has(t)) && !out.includes(t)) {
         out.push(t);
       }
     }
-    return out.slice(0, 5);
+    return out.slice(0, 12);
   };
 
   const summary: BoardTagSummary = {
@@ -275,8 +279,12 @@ export function parseStylistQueryDeterministic(rawQuery: string): StylistFilters
     trousers: "pants",
     trouser: "pants",
     slacks: "pants",
+    jeans: "denim",
+    jean: "denim",
+    denim: "denim",
     coat: "coats",
     coats: "coats",
+    trench: "coats",
     overcoat: "coats",
     jacket: "jackets",
     jackets: "jackets",
@@ -285,6 +293,7 @@ export function parseStylistQueryDeterministic(rawQuery: string): StylistFilters
     knits: "knitwear",
     knitwear: "knitwear",
     sweater: "knitwear",
+    cardigan: "knitwear",
     dress: "dresses",
     dresses: "dresses",
     skirt: "skirts",
@@ -292,12 +301,24 @@ export function parseStylistQueryDeterministic(rawQuery: string): StylistFilters
     top: "tops",
     tops: "tops",
     shirt: "tops",
+    blouse: "tops",
+    tee: "tops",
+    tank: "tops",
+    leggings: "activewear",
+    hoodie: "activewear",
+    sweatshirt: "activewear",
+    activewear: "activewear",
+    shorts: "activewear",
+    jumpsuit: "jumpsuits",
+    romper: "jumpsuits",
     bag: "bags",
     bags: "bags",
     tote: "bags",
     shoes: "shoes",
     boots: "shoes",
+    flats: "shoes",
     loafers: "shoes",
+    sneakers: "shoes",
   };
   for (const [word, cat] of Object.entries(categorySynonyms)) {
     if (new RegExp(`\\b${word}\\b`, "i").test(q)) {

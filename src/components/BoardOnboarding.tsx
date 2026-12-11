@@ -2,14 +2,27 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import React, { useState } from "react";
-import { TAG_VOCABULARY } from "@/lib/fixtures";
+import React, { useEffect, useRef, useState } from "react";
+import { TAG_VOCABULARY, normalizeTag } from "@/lib/fixtures";
 import type { BoardTagSummary, StyleLean, TasteProfile } from "@/lib/types";
 
 interface BoardOnboardingProps {
   initialName: string;
   initialProfile: TasteProfile;
+  catalogBrands: string[];
   visionConfigured: boolean;
+}
+
+interface SelectedPhoto {
+  id: string;
+  file: File;
+  previewUrl: string;
+}
+
+interface LinkStatus {
+  url: string;
+  readable: boolean;
+  reason: string;
 }
 
 const MAX_FILES = 5;
@@ -18,17 +31,28 @@ const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 const COLOR_SWATCHES: Record<string, string> = {
   black: "#12151C",
-  navy: "#16234A",
-  "ink-blue": "#1F3B68",
-  charcoal: "#3C424D",
-  grey: "#8F96A3",
-  slate: "#6E7F9B",
   white: "#F7F9FD",
   cream: "#EAE4D7",
+  grey: "#8F96A3",
+  charcoal: "#3C424D",
+  navy: "#16234A",
+  "ink-blue": "#1F3B68",
   espresso: "#3E2B24",
+  tan: "#C2A178",
+  olive: "#5C6441",
+  sage: "#93A68B",
+  red: "#C92A2A",
+  burgundy: "#6E1E2B",
+  pink: "#E68AA4",
+  coral: "#E26D5A",
+  yellow: "#E6C65C",
+  cobalt: "#2353B5",
+  lavender: "#A995C9",
+  denim: "#4C6A92",
+  metallic: "#B7BEC9",
 };
 
-const SUGGESTED_BRANDS = [
+const INSPIRATION_BRANDS = [
   "COS",
   "LEMAIRE",
   "THE ROW",
@@ -36,12 +60,14 @@ const SUGGESTED_BRANDS = [
   "OUR LEGACY",
   "ACNE STUDIOS",
   "KHAITE",
-  "THE FRANKIE SHOP",
-  "ST. AGNI",
-  "VESPER LANE",
-  "ATELIER SOREL",
-  "MAISON KEHL",
-  "WILFRED",
+  "REFORMATION",
+  "FREE PEOPLE",
+  "DÔEN",
+  "ARITZIA",
+  "CARHARTT WIP",
+  "AIMÉ LEON DORE",
+  "SEZANE",
+  "GANNI",
 ];
 
 const LEAN_OPTIONS: Array<{ value: StyleLean; label: string }> = [
@@ -53,9 +79,12 @@ const LEAN_OPTIONS: Array<{ value: StyleLean; label: string }> = [
 export default function BoardOnboarding({
   initialName,
   initialProfile,
+  catalogBrands,
   visionConfigured,
 }: BoardOnboardingProps) {
   const router = useRouter();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
   const [name, setName] = useState(initialName);
   const [styleLean, setStyleLean] = useState<StyleLean>(
     initialProfile.styleLean || ""
@@ -63,18 +92,33 @@ export default function BoardOnboarding({
   const [favoredBrands, setFavoredBrands] = useState<string[]>(
     initialProfile.favoredBrands || []
   );
+  const [brandSearch, setBrandSearch] = useState("");
   const [customBrandInput, setCustomBrandInput] = useState("");
+
+  const [photos, setPhotos] = useState<SelectedPhoto[]>([]);
+  const [photosUsedCount, setPhotosUsedCount] = useState<number>(0);
   const [instagramInput, setInstagramInput] = useState(
     (initialProfile.instagramLinks || []).join(", ")
   );
   const [pinterestUrl, setPinterestUrl] = useState(
     initialProfile.pinterestUrl || ""
   );
+  const [linkCheckLoading, setLinkCheckLoading] = useState(false);
+  const [linkReport, setLinkReport] = useState<{
+    pinterest: LinkStatus | null;
+    instagram: LinkStatus | null;
+  } | null>(null);
 
-  const [files, setFiles] = useState<File[]>([]);
   const [summary, setSummary] = useState<BoardTagSummary>(
     initialProfile.boardSummary
   );
+  const [customInputs, setCustomInputs] = useState<Record<keyof BoardTagSummary, string>>({
+    color: "",
+    style: "",
+    category: "",
+    silhouette: "",
+  });
+
   const [boardStatus, setBoardStatus] = useState<TasteProfile["boardStatus"]>(
     initialProfile.boardStatus
   );
@@ -83,46 +127,66 @@ export default function BoardOnboarding({
   const [analyzing, setAnalyzing] = useState(false);
   const [saving, setSaving] = useState(false);
 
+  // Clean up object URLs on unmount
+  useEffect(() => {
+    return () => {
+      photos.forEach((p) => URL.revokeObjectURL(p.previewUrl));
+    };
+  }, [photos]);
+
+  const openPhotoPicker = () => {
+    fileInputRef.current?.click();
+  };
+
   const onFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     setError(null);
     setStatusMsg(null);
     const chosen = Array.from(e.target.files ?? []);
     if (chosen.length === 0) return;
 
-    if (chosen.length > MAX_FILES) {
-      setError(`Choose up to ${MAX_FILES} images (you selected ${chosen.length}).`);
-      return;
-    }
-
+    const combined = [...photos];
     for (const file of chosen) {
+      if (combined.length >= MAX_FILES) {
+        setError(`You can select up to ${MAX_FILES} photos at a time.`);
+        break;
+      }
       if (!ALLOWED_TYPES.has(file.type)) {
         setError(`"${file.name}" is not JPEG, PNG, or WebP.`);
-        return;
+        continue;
       }
       if (file.size > MAX_BYTES) {
         setError(`"${file.name}" exceeds the 5 MB limit.`);
-        return;
+        continue;
       }
+      combined.push({
+        id: `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 7)}`,
+        file,
+        previewUrl: URL.createObjectURL(file),
+      });
     }
 
-    setFiles(chosen);
-    setStatusMsg(
-      `${chosen.length} image${chosen.length === 1 ? "" : "s"} ready. Click "Analyze Screenshots" to extract tags.`
-    );
+    setPhotos(combined);
+    if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
-  const handleAnalyze = async () => {
-    if (files.length === 0 || analyzing) return;
+  const removePhoto = (id: string) => {
+    setPhotos((prev) => {
+      const target = prev.find((p) => p.id === id);
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((p) => p.id !== id);
+    });
+  };
+
+  const handleAnalyzePhotos = async () => {
+    if (photos.length === 0 || analyzing) return;
     setAnalyzing(true);
     setError(null);
-    setStatusMsg(
-      "Analyzing screenshots in memory (uploads are discarded after extraction)..."
-    );
+    setStatusMsg("Analyzing selected photos in memory (discarded right after)...");
 
     try {
       const formData = new FormData();
-      for (const file of files) {
-        formData.append("images", file);
+      for (const item of photos) {
+        formData.append("images", item.file);
       }
       const res = await fetch("/api/onboarding/board", {
         method: "POST",
@@ -136,18 +200,58 @@ export default function BoardOnboarding({
         return;
       }
 
-      setSummary(data.profile.boardSummary);
+      setSummary((prev) => ({
+        style: Array.from(new Set([...prev.style, ...data.profile.boardSummary.style])),
+        color: Array.from(new Set([...prev.color, ...data.profile.boardSummary.color])),
+        category: Array.from(
+          new Set([...prev.category, ...data.profile.boardSummary.category])
+        ),
+        silhouette: Array.from(
+          new Set([...prev.silhouette, ...data.profile.boardSummary.silhouette])
+        ),
+      }));
       setBoardStatus(data.profile.boardStatus);
-      setFiles([]);
+      setPhotosUsedCount(data.analyzedPhotoCount || photos.length);
+      photos.forEach((p) => URL.revokeObjectURL(p.previewUrl));
+      setPhotos([]);
       setStatusMsg(
         data.warning ||
-          "Screenshots analyzed and raw images discarded. Review your colors and tags below."
+          `Analyzed ${data.analyzedPhotoCount || 1} photo(s) via ${data.provider === "gemini" ? "Gemini Vision" : data.provider} and discarded raw files.`
       );
     } catch {
-      setError("Network error while analyzing screenshots. Retry or skip to Discover.");
+      setError("Network error while analyzing photos. Retry or edit tags below.");
       setStatusMsg(null);
     } finally {
       setAnalyzing(false);
+    }
+  };
+
+  const handleCheckLinks = async () => {
+    const igList = instagramInput
+      .split(/[\n,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 5);
+    if (!pinterestUrl.trim() && igList.length === 0) return;
+
+    setLinkCheckLoading(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/onboarding/board", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "check-links",
+          pinterestUrl: pinterestUrl.trim(),
+          instagramLinks: igList,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.sources) {
+        setLinkReport(data.sources);
+      }
+    } finally {
+      setLinkCheckLoading(false);
     }
   };
 
@@ -157,7 +261,7 @@ export default function BoardOnboarding({
     setFavoredBrands((prev) =>
       prev.includes(normalized)
         ? prev.filter((b) => b !== normalized)
-        : [...prev, normalized].slice(0, 20)
+        : [...prev, normalized].slice(0, 30)
     );
   };
 
@@ -168,7 +272,7 @@ export default function BoardOnboarding({
       .filter(Boolean);
     if (entries.length === 0) return;
     setFavoredBrands((prev) =>
-      Array.from(new Set([...prev, ...entries])).slice(0, 20)
+      Array.from(new Set([...prev, ...entries])).slice(0, 30)
     );
     setCustomBrandInput("");
   };
@@ -181,6 +285,18 @@ export default function BoardOnboarding({
         : [...current, tag];
       return { ...prev, [bucket]: next };
     });
+  };
+
+  const addCustomTag = (bucket: keyof BoardTagSummary) => {
+    const clean = normalizeTag(customInputs[bucket]);
+    if (!clean) return;
+    setSummary((prev) => ({
+      ...prev,
+      [bucket]: prev[bucket].includes(clean)
+        ? prev[bucket]
+        : [...prev[bucket], clean].slice(0, 12),
+    }));
+    setCustomInputs((prev) => ({ ...prev, [bucket]: "" }));
   };
 
   const handleSaveProfile = async () => {
@@ -243,13 +359,21 @@ export default function BoardOnboarding({
       if (res.ok) {
         setSummary({ style: [], color: [], category: [], silhouette: [] });
         setBoardStatus("none");
-        setFiles([]);
+        setPhotosUsedCount(0);
         setStatusMsg("Board tags cleared. Your swipe history remains intact.");
       }
     } finally {
       setSaving(false);
     }
   };
+
+  const catalogBrandSet = new Set(catalogBrands);
+  const allBrands = Array.from(
+    new Set([...catalogBrands, ...INSPIRATION_BRANDS, ...favoredBrands])
+  );
+  const filteredBrands = allBrands.filter((b) =>
+    b.toLowerCase().includes(brandSearch.trim().toLowerCase())
+  );
 
   const totalTags =
     summary.style.length +
@@ -284,18 +408,18 @@ export default function BoardOnboarding({
             <span className="window-brand">
               <span className="sq-dot" aria-hidden="true" /> ONBOARDING
             </span>
-            <span>{boardStatus === "analyzed" ? "SAVED" : "OPTIONAL"}</span>
+            <span>{boardStatus === "analyzed" ? "SAVED" : "EDITABLE ANYTIME"}</span>
           </div>
 
           <div className="window-body" style={{ gap: 14 }}>
             {error && (
               <div className="inline-notice inline-notice--error" role="alert">
                 <span>{error}</span>
-                {files.length > 0 && (
+                {photos.length > 0 && (
                   <button
                     type="button"
                     className="filter-clear-btn"
-                    onClick={handleAnalyze}
+                    onClick={handleAnalyzePhotos}
                   >
                     RETRY
                   </button>
@@ -309,74 +433,221 @@ export default function BoardOnboarding({
               </div>
             )}
 
-            {/* 1. Name */}
+            {/* 01 · Choose Photos (Main Visual Input on Mobile) */}
             <div className="field-group">
-              <label className="field-label" htmlFor="onboarding-name">
-                01 · Your Name
-              </label>
-              <input
-                id="onboarding-name"
-                type="text"
-                className="forme-input"
-                placeholder="Isabella"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
-            </div>
+              <span className="field-label">01 · Visual Inspiration (Main Input)</span>
+              <p className="field-hint">
+                Select Pinterest screenshots, saved pins, or outfit photos from your photo library (up to 5 photos, 5 MB each). Analyzed in memory and discarded right after.
+              </p>
 
-            {/* 2. Masculine or Feminine Style */}
-            <div className="field-group">
-              <span className="field-label">02 · Style Direction</span>
-              <div className="lean-grid" role="group" aria-label="Masculine or feminine style">
-                {LEAN_OPTIONS.map((opt) => {
-                  const active = styleLean === opt.value;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      className={`lean-btn ${active ? "is-selected" : ""}`}
-                      aria-pressed={active}
-                      onClick={() =>
-                        setStyleLean(active ? "" : opt.value)
-                      }
+              <input
+                ref={fileInputRef}
+                id="board-upload"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                multiple
+                onChange={onFileSelect}
+                className="sr-only-input"
+              />
+
+              <button
+                type="button"
+                className="forme-btn forme-btn--solid"
+                onClick={openPhotoPicker}
+              >
+                CHOOSE PHOTOS ({photos.length}/{MAX_FILES})
+              </button>
+
+              {photos.length > 0 && (
+                <>
+                  <div className="photo-thumb-grid" aria-label="Selected photos">
+                    {photos.map((item) => (
+                      <div key={item.id} className="photo-thumb-item">
+                        <img
+                          src={item.previewUrl}
+                          alt={item.file.name}
+                          className="photo-thumb-img"
+                        />
+                        <button
+                          type="button"
+                          className="photo-thumb-remove"
+                          onClick={() => removePhoto(item.id)}
+                          aria-label={`Remove ${item.file.name}`}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    className="forme-btn forme-btn--outline"
+                    disabled={analyzing}
+                    onClick={handleAnalyzePhotos}
+                  >
+                    {analyzing
+                      ? "ANALYZING PHOTOS..."
+                      : `ANALYZE ${photos.length} PHOTO${photos.length === 1 ? "" : "S"} →`}
+                  </button>
+                </>
+              )}
+
+              {/* Sources Used Ledger */}
+              {(photosUsedCount > 0 || linkReport) && (
+                <div className="sources-ledger" aria-live="polite">
+                  <span className="section-num">SOURCES USED</span>
+                  {photosUsedCount > 0 && (
+                    <p className="source-row source-row--ok">
+                      ✓ PHOTOS: Used ({photosUsedCount} analyzed via{" "}
+                      {visionConfigured ? "Gemini Vision" : "local analysis"}).
+                    </p>
+                  )}
+                  {linkReport?.pinterest && (
+                    <p
+                      className={`source-row ${
+                        linkReport.pinterest.readable ? "source-row--ok" : "source-row--warn"
+                      }`}
                     >
-                      {opt.label}
-                    </button>
-                  );
-                })}
+                      {linkReport.pinterest.readable ? "✓" : "×"} PINTEREST LINK:{" "}
+                      {linkReport.pinterest.reason}{" "}
+                      {!linkReport.pinterest.readable && (
+                        <button
+                          type="button"
+                          className="filter-clear-btn"
+                          onClick={openPhotoPicker}
+                        >
+                          CHOOSE PHOTOS
+                        </button>
+                      )}
+                    </p>
+                  )}
+                  {linkReport?.instagram && (
+                    <p className="source-row source-row--warn">
+                      × INSTAGRAM: {linkReport.instagram.reason}{" "}
+                      <button
+                        type="button"
+                        className="filter-clear-btn"
+                        onClick={openPhotoPicker}
+                      >
+                        CHOOSE PHOTOS
+                      </button>
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* Optional Pinterest Link & Instagram Handle */}
+              <div className="optional-links-box">
+                <span className="section-num">OPTIONAL LINKS (REFERENCE ONLY)</span>
+                <input
+                  id="onboarding-pin-url"
+                  type="url"
+                  className="forme-input"
+                  placeholder="Pinterest board link (optional)"
+                  value={pinterestUrl}
+                  onChange={(e) => setPinterestUrl(e.target.value)}
+                />
+                <input
+                  id="onboarding-ig"
+                  type="text"
+                  className="forme-input"
+                  placeholder="Instagram handle (optional, e.g. @thefrankieshop)"
+                  value={instagramInput}
+                  onChange={(e) => setInstagramInput(e.target.value)}
+                />
+                {(pinterestUrl.trim() || instagramInput.trim()) && (
+                  <button
+                    type="button"
+                    className="forme-btn forme-btn--outline"
+                    style={{ minHeight: 36, fontSize: 10.5 }}
+                    disabled={linkCheckLoading}
+                    onClick={handleCheckLinks}
+                  >
+                    {linkCheckLoading ? "CHECKING LINKS..." : "CHECK LINK ACCESS"}
+                  </button>
+                )}
               </div>
             </div>
 
-            {/* 3. Favored Brands (suggestions + tell FORME custom brands) */}
+            {/* 02 · Name & Style Direction */}
             <div className="onboarding-divider">
-              <span className="field-label">
-                03 · Favored Brands ({favoredBrands.length})
-              </span>
-              <div className="tag-grid">
-                {Array.from(new Set([...SUGGESTED_BRANDS, ...favoredBrands])).map(
-                  (brand) => {
-                    const selected = favoredBrands.includes(brand);
+              <div className="field-group">
+                <label className="field-label" htmlFor="onboarding-name">
+                  02 · Your Name
+                </label>
+                <input
+                  id="onboarding-name"
+                  type="text"
+                  className="forme-input"
+                  placeholder="Your name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </div>
+
+              <div className="field-group">
+                <span className="field-label">Style Direction</span>
+                <div
+                  className="lean-grid"
+                  role="group"
+                  aria-label="Masculine or feminine style"
+                >
+                  {LEAN_OPTIONS.map((opt) => {
+                    const active = styleLean === opt.value;
                     return (
                       <button
-                        key={brand}
+                        key={opt.value}
                         type="button"
-                        className={`tag-chip ${selected ? "is-selected" : ""}`}
-                        aria-pressed={selected}
-                        onClick={() => toggleBrand(brand)}
+                        className={`lean-btn ${active ? "is-selected" : ""}`}
+                        aria-pressed={active}
+                        onClick={() => setStyleLean(active ? "" : opt.value)}
                       >
-                        {brand}
+                        {opt.label}
                       </button>
                     );
-                  }
-                )}
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* 03 · Searchable Multi-Select Favorite Brands */}
+            <div className="onboarding-divider">
+              <span className="field-label">
+                03 · Favorite Brands ({favoredBrands.length})
+              </span>
+              <input
+                type="search"
+                className="forme-input"
+                aria-label="Search favorite brands"
+                placeholder="Search US shop-ready & inspiration brands..."
+                value={brandSearch}
+                onChange={(e) => setBrandSearch(e.target.value)}
+              />
+              <div className="tag-grid">
+                {filteredBrands.map((brand) => {
+                  const selected = favoredBrands.includes(brand);
+                  const inCatalog = catalogBrandSet.has(brand);
+                  return (
+                    <button
+                      key={brand}
+                      type="button"
+                      className={`tag-chip ${selected ? "is-selected" : ""}`}
+                      aria-pressed={selected}
+                      onClick={() => toggleBrand(brand)}
+                    >
+                      {brand}
+                      {inCatalog ? " · SHOP" : ""}
+                    </button>
+                  );
+                })}
               </div>
               <div className="stylist-bar" style={{ marginBottom: 0 }}>
                 <input
                   id="onboarding-custom-brand"
                   type="text"
                   className="stylist-input"
-                  aria-label="Tell FORME your favorite brands"
-                  placeholder="Add any brand (e.g. Studio Nicholson, Aritzia)"
+                  aria-label="Add your own brand"
+                  placeholder="Add your own brand as inspiration..."
                   value={customBrandInput}
                   onChange={(e) => setCustomBrandInput(e.target.value)}
                   onKeyDown={(e) => {
@@ -396,108 +667,11 @@ export default function BoardOnboarding({
                 </button>
               </div>
               <p className="field-hint">
-                Saved to your profile—FORME remembers your favored labels and ranks matching pieces higher.
+                Brands marked · SHOP are live in the US catalog and boost matching cards; other brands are saved as style inspiration.
               </p>
             </div>
 
-            {/* 4. Colors */}
-            <div className="field-group">
-              <span className="field-label">
-                04 · Colors You Wear ({summary.color.length})
-              </span>
-              <div className="tag-grid">
-                {TAG_VOCABULARY.color.map((color) => {
-                  const selected = summary.color.includes(color);
-                  return (
-                    <button
-                      key={color}
-                      type="button"
-                      className={`tag-chip tag-chip--swatch ${selected ? "is-selected" : ""}`}
-                      aria-pressed={selected}
-                      onClick={() => toggleTag("color", color)}
-                    >
-                      <span
-                        className="swatch-dot"
-                        style={{ backgroundColor: COLOR_SWATCHES[color] || "#8F96A3" }}
-                        aria-hidden="true"
-                      />
-                      <span>{color.replace("-", " ")}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* 4. Style Inspirations: Instagram + Pinterest Link + Screenshots */}
-            <div className="onboarding-divider">
-              <span className="field-label">04 · Style Inspirations</span>
-
-              <div className="field-group">
-                <label className="section-num" htmlFor="onboarding-ig">
-                  Instagram handles or links (optional)
-                </label>
-                <input
-                  id="onboarding-ig"
-                  type="text"
-                  className="forme-input"
-                  placeholder="@thefrankieshop, https://instagram.com/..."
-                  value={instagramInput}
-                  onChange={(e) => setInstagramInput(e.target.value)}
-                />
-                <p className="field-hint">
-                  Saved to your profile. Because Instagram blocks automated reading, upload screenshots below if you want AI tag extraction.
-                </p>
-              </div>
-
-              <div className="field-group">
-                <label className="section-num" htmlFor="onboarding-pin-url">
-                  Pinterest board link (optional)
-                </label>
-                <input
-                  id="onboarding-pin-url"
-                  type="url"
-                  className="forme-input"
-                  placeholder="https://pinterest.com/username/board-name"
-                  value={pinterestUrl}
-                  onChange={(e) => setPinterestUrl(e.target.value)}
-                />
-              </div>
-
-              <div className="field-group">
-                <label className="section-num" htmlFor="board-upload">
-                  Upload board screenshots or saved pins (up to 5 · JPEG, PNG, WebP · 5 MB max)
-                </label>
-                <input
-                  id="board-upload"
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  multiple
-                  onChange={onFileSelect}
-                  className="forme-input"
-                  style={{ paddingTop: 8, height: "auto", paddingBottom: 8 }}
-                />
-                {!visionConfigured && (
-                  <p className="field-hint">
-                    Vision API key not connected locally yet—your links, colors, and tags below still save and rank your deck immediately.
-                  </p>
-                )}
-              </div>
-
-              {files.length > 0 && (
-                <button
-                  type="button"
-                  className="forme-btn forme-btn--solid"
-                  disabled={analyzing}
-                  onClick={handleAnalyze}
-                >
-                  {analyzing
-                    ? "ANALYZING SCREENSHOTS..."
-                    : `ANALYZE SCREENSHOTS (${files.length}) →`}
-                </button>
-              )}
-            </div>
-
-            {/* 5. Optional Fine-Tune Tags */}
+            {/* 04 · Colors, Style, Category, Silhouette (each with Add your own) */}
             <div className="onboarding-divider">
               <div
                 style={{
@@ -507,7 +681,7 @@ export default function BoardOnboarding({
                 }}
               >
                 <span className="field-label">
-                  05 · Style &amp; Silhouette Tags ({totalTags})
+                  04 · Preferences ({totalTags} Selected)
                 </span>
                 {totalTags > 0 && (
                   <button
@@ -516,32 +690,82 @@ export default function BoardOnboarding({
                     onClick={handleClearBoard}
                     disabled={saving}
                   >
-                    CLEAR TAGS
+                    CLEAR ALL
                   </button>
                 )}
               </div>
 
-              {(["style", "category", "silhouette"] as const).map((bucket) => (
-                <div key={bucket} className="field-group">
-                  <span className="section-num">{bucket}</span>
-                  <div className="tag-grid">
-                    {TAG_VOCABULARY[bucket].map((tag) => {
-                      const selected = summary[bucket].includes(tag);
-                      return (
+              {(["color", "style", "category", "silhouette"] as const).map(
+                (bucket) => {
+                  const allOptions = Array.from(
+                    new Set([...TAG_VOCABULARY[bucket], ...summary[bucket]])
+                  );
+                  return (
+                    <div key={bucket} className="field-group" style={{ gap: 6 }}>
+                      <span className="section-num">
+                        {bucket.toUpperCase()} ({summary[bucket].length})
+                      </span>
+                      <div className="tag-grid">
+                        {allOptions.map((tag) => {
+                          const selected = summary[bucket].includes(tag);
+                          return (
+                            <button
+                              key={tag}
+                              type="button"
+                              className={`tag-chip ${
+                                bucket === "color" ? "tag-chip--swatch" : ""
+                              } ${selected ? "is-selected" : ""}`}
+                              aria-pressed={selected}
+                              onClick={() => toggleTag(bucket, tag)}
+                            >
+                              {bucket === "color" && (
+                                <span
+                                  className="swatch-dot"
+                                  style={{
+                                    backgroundColor:
+                                      COLOR_SWATCHES[tag] || "#8F96A3",
+                                  }}
+                                  aria-hidden="true"
+                                />
+                              )}
+                              <span>{tag.replace(/-/g, " ")}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="stylist-bar" style={{ marginBottom: 0 }}>
+                        <input
+                          type="text"
+                          className="stylist-input"
+                          aria-label={`Add your own ${bucket}`}
+                          placeholder={`Add your own ${bucket}...`}
+                          value={customInputs[bucket]}
+                          onChange={(e) =>
+                            setCustomInputs((prev) => ({
+                              ...prev,
+                              [bucket]: e.target.value,
+                            }))
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              addCustomTag(bucket);
+                            }
+                          }}
+                        />
                         <button
-                          key={tag}
                           type="button"
-                          className={`tag-chip ${selected ? "is-selected" : ""}`}
-                          aria-pressed={selected}
-                          onClick={() => toggleTag(bucket, tag)}
+                          className="stylist-submit"
+                          disabled={!customInputs[bucket].trim()}
+                          onClick={() => addCustomTag(bucket)}
                         >
-                          {tag.replace("-", " ")}
+                          ADD
                         </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
+                      </div>
+                    </div>
+                  );
+                }
+              )}
             </div>
 
             <div className="summary-controls">

@@ -1561,3 +1561,87 @@ body {
   line-height: 1.4;
   color: var(--ink-navy-muted);
 }
+
+/* Choose Photos Thumbnails & Sources Ledger */
+.sr-only-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.photo-thumb-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 4px 0;
+}
+
+.photo-thumb-item {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  border: 1.5px solid var(--forme-red);
+  background-color: var(--card-bg);
+  overflow: hidden;
+}
+
+.photo-thumb-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.photo-thumb-remove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 24px;
+  height: 24px;
+  background-color: var(--forme-red);
+  color: var(--crisp-white);
+  border: none;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sources-ledger {
+  padding: 9px 10px;
+  background-color: var(--card-bg);
+  border: 1.5px solid var(--forme-red);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.source-row {
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.source-row--ok {
+  color: var(--ink-navy);
+}
+
+.source-row--warn {
+  color: var(--forme-red-dark);
+}
+
+.optional-links-box {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rule-navy);
+}

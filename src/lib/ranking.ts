@@ -22,7 +22,7 @@ export function distinctProductTags(product: Product): string[] {
 
 /**
  * Deterministic tag affinity table:
- * - Initialize each tag from boardTags at 0..+2
+ * - Initialize each tag from boardTags/preferences at 0..+2 (favorite brands act as +2 boost)
  * - Add +2 for each liked item containing that tag
  * - Subtract 1 for each passed item containing that tag
  * - Clamp combined affinity to [-5, +5]
@@ -108,12 +108,15 @@ export function matchesFilters(product: Product, filters?: StylistFilters | null
 }
 
 /**
- * Deterministic ranking engine (Loop 05):
- * 1. Filter active unseen products (plus explicit budget/category/color/tag filters before ranking)
- * 2. Score each product by mean affinity of its distinct tags (0 for unmatched tags)
- * 3. Stable tie-break using original catalog order / product ID
- * 4. Reserve every 5th card (0-based index 4, 9, 14...) for a different brand OR category
- *    from the preceding card when an eligible alternative exists.
+ * Deterministic ranking engine with verified US shipping + retailer mixing:
+ * 1. Enforce active && shipsToUs === true (exclude unknown/non-US shipping)
+ * 2. Apply explicit budget/category/color/tag filters strictly BEFORE ranking
+ * 3. Score each product by mean affinity of its distinct tags (+ favorite brand boost)
+ * 4. Stable tie-break using catalog order
+ * 5. Retailer mixing across the deck (especially first 10 cards): avoid back-to-back
+ *    cards from the same retailer whenever a comparably relevant alternative exists
+ *    (within score delta <= 0.75 of the top remaining item), and keep every 5th card
+ *    diverse in brand/category.
  */
 export function rankUnseenProducts(params: {
   products: Product[];
@@ -135,7 +138,7 @@ export function rankUnseenProducts(params: {
   const affinities = buildTagAffinities(boardTags, swipes, productsById);
 
   const eligible = products.filter((p) => {
-    if (!p.active) return false;
+    if (!p.active || !p.shipsToUs) return false;
     if (!includeSwipedForSearch && seenIds.has(p.id)) return false;
     return matchesFilters(p, filters);
   });
@@ -146,7 +149,9 @@ export function rankUnseenProducts(params: {
       return { ...product, score: 0 };
     }
     const sum = tags.reduce((acc, t) => acc + (affinities[t] ?? 0), 0);
-    const mean = Number((sum / tags.length).toFixed(6));
+    // Favorite brand acts as an explicit boost on top of tag mean
+    const brandBoost = (affinities[`brand:${product.brand.trim().toLowerCase()}`] ?? 0) * 0.25;
+    const mean = Number((sum / tags.length + brandBoost).toFixed(6));
     return { ...product, score: mean };
   });
 
@@ -155,24 +160,47 @@ export function rankUnseenProducts(params: {
     return (orderIndex.get(a.id) ?? 0) - (orderIndex.get(b.id) ?? 0);
   });
 
-  // Diversity rule: every 5th card (index 4, 9, 14...) differs in brand or category from previous card
   const pool = [...scored];
   const result: RankedProduct[] = [];
+  const RETAILER_MIX_TOLERANCE = 0.75;
 
   while (pool.length > 0) {
     const nextPos = result.length;
-    if (nextPos > 0 && (nextPos + 1) % 5 === 0) {
-      const prev = result[nextPos - 1];
+    if (nextPos === 0) {
+      result.push(pool.shift()!);
+      continue;
+    }
+
+    const prev = result[nextPos - 1];
+    const topScore = pool[0].score;
+    const isFifthCard = (nextPos + 1) % 5 === 0;
+
+    if (isFifthCard) {
       const altIdx = pool.findIndex(
-        (candidate) =>
-          candidate.brand.toLowerCase() !== prev.brand.toLowerCase() ||
-          candidate.category.toLowerCase() !== prev.category.toLowerCase()
+        (c) =>
+          c.retailer.toLowerCase() !== prev.retailer.toLowerCase() &&
+          (c.brand.toLowerCase() !== prev.brand.toLowerCase() ||
+            c.category.toLowerCase() !== prev.category.toLowerCase())
       );
       if (altIdx !== -1) {
         result.push(pool.splice(altIdx, 1)[0]);
         continue;
       }
     }
+
+    // Avoid back-to-back same retailer when a comparably relevant alternative exists
+    if (pool[0].retailer.toLowerCase() === prev.retailer.toLowerCase()) {
+      const altIdx = pool.findIndex(
+        (c) =>
+          c.retailer.toLowerCase() !== prev.retailer.toLowerCase() &&
+          topScore - c.score <= RETAILER_MIX_TOLERANCE
+      );
+      if (altIdx !== -1) {
+        result.push(pool.splice(altIdx, 1)[0]);
+        continue;
+      }
+    }
+
     result.push(pool.shift()!);
   }
 

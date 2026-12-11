@@ -112,6 +112,10 @@ function mapProductRow(row: Record<string, unknown>): Product {
     color: String(row.color),
     tags: Array.isArray(row.tags) ? row.tags.map(String) : [],
     active: Boolean(row.active),
+    shipsToUs: Boolean(row.ships_to_us),
+    shippingVerifiedAt: row.shipping_verified_at
+      ? String(row.shipping_verified_at).slice(0, 10)
+      : undefined,
     priceCheckedAt: String(row.price_checked_at).slice(0, 10),
     isDemo: Boolean(row.is_demo),
     lookLabel: row.look_label ? String(row.look_label) : undefined,
@@ -378,19 +382,29 @@ export async function consumePasswordResetToken(
 export async function listProducts(options?: {
   includeDemo?: boolean;
   activeOnly?: boolean;
+  usShippingOnly?: boolean;
 }): Promise<{ products: Product[]; mode: "live-catalog" | "fixtures" }> {
   const activeOnly = options?.activeOnly ?? true;
+  const usShippingOnly = options?.usShippingOnly ?? true;
   let all: Product[];
 
   if (isNeonConfigured()) {
     const pool = getPgPool();
+    const clauses: string[] = [];
+    if (activeOnly) clauses.push("active = TRUE");
+    if (usShippingOnly) clauses.push("ships_to_us = TRUE");
+    const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
     const res = await pool.query(
-      `SELECT * FROM products ${activeOnly ? "WHERE active = TRUE" : ""} ORDER BY created_at ASC, id ASC`
+      `SELECT * FROM products ${whereSql} ORDER BY created_at ASC, id ASC`
     );
     all = res.rows.map(mapProductRow);
   } else {
     const db = readLocalDb();
-    all = activeOnly ? db.products.filter((p) => p.active) : [...db.products];
+    all = db.products.filter((p) => {
+      if (activeOnly && !p.active) return false;
+      if (usShippingOnly && p.shipsToUs !== true) return false;
+      return true;
+    });
   }
 
   const nonDemo = all.filter((p) => !p.isDemo);
@@ -732,7 +746,11 @@ export async function listSavedProducts(userId: string): Promise<Product[]> {
     .map((s) => s.productId);
 
   if (likedIds.length === 0) return [];
-  const { products } = await listProducts({ includeDemo: true, activeOnly: false });
+  const { products } = await listProducts({
+    includeDemo: true,
+    activeOnly: false,
+    usShippingOnly: true,
+  });
   const byId = new Map(products.map((p) => [p.id, p]));
   return likedIds.map((id) => byId.get(id)).filter((p): p is Product => Boolean(p));
 }
