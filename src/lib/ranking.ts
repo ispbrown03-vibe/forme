@@ -263,6 +263,16 @@ export function matchesFilters(product: Product, filters?: StylistFilters | null
     return false;
   }
 
+  // Prevent denim shorts, overalls, jackets, skirts, or dresses from appearing in a jeans search
+  if (
+    filters.category?.toLowerCase() === "denim" &&
+    /\bjeans?\b/i.test(filters.rawQuery || "")
+  ) {
+    if (/\b(short|shorts|skort|overall|overalls|jacket|blazer|skirt|dress)\b/i.test(product.name)) {
+      return false;
+    }
+  }
+
   // Multi-color OR list (e.g. "emerald or plum" -> matches emerald OR plum)
   const colorList =
     filters.colors && filters.colors.length > 0
@@ -275,6 +285,12 @@ export function matchesFilters(product: Product, filters?: StylistFilters | null
     if (!anyColorMatch) return false;
   }
 
+  const TAG_SYNONYMS: Record<string, string[]> = {
+    fitted: ["fitted", "slim", "sculpt", "sculpting", "bodysuit", "corset", "ribbed", "bustier", "tailored"],
+    oversized: ["oversized", "relaxed", "boxy", "slouchy", "loose"],
+    cropped: ["cropped", "crop", "baby"],
+  };
+
   if (filters.tags && filters.tags.length > 0) {
     const productTags = new Set(distinctProductTags(product));
     const paddedHaystack = ` ${`${product.name} ${product.brand} ${product.category} ${product.color}`
@@ -282,10 +298,13 @@ export function matchesFilters(product: Product, filters?: StylistFilters | null
       .replace(/[^a-z0-9]+/g, " ")} `;
     for (const requiredTag of filters.tags) {
       const normalized = requiredTag.toLowerCase();
-      if (
-        !productTags.has(normalized) &&
-        !paddedHaystack.includes(` ${normalized.replace(/-/g, " ")} `)
-      ) {
+      const variants = TAG_SYNONYMS[normalized] || [normalized];
+      const hit = variants.some(
+        (v) =>
+          productTags.has(v) ||
+          paddedHaystack.includes(` ${v.replace(/-/g, " ")} `)
+      );
+      if (!hit) {
         return false;
       }
     }
@@ -295,6 +314,7 @@ export function matchesFilters(product: Product, filters?: StylistFilters | null
 }
 
 const STYLE_SYNONYMS: Record<string, string[]> = {
+  classic: ["classic", "timeless", "tailored", "clean", "everyday", "preppy", "minimalist"],
   minimalist: ["minimalist", "clean", "sleek", "modern", "tailored", "structured", "editorial", "architectural"],
   tailored: ["tailored", "structured", "blazer", "minimalist", "menswear", "workwear", "suit"],
   vintage: ["vintage", "retro", "floral", "boho", "romantic", "plaid", "check", "print"],
@@ -527,78 +547,64 @@ export function rankUnseenProducts(params: {
     dedupedByStyle.push(item);
   }
 
-  const pool = [...dedupedByStyle];
-  const result: RankedProduct[] = [];
-  const RETAILER_TOLERANCE = 0.55;
-  const retailerCountsTop10 = new Map<string, number>();
-  let accessoriesInTop10 = 0;
+  // Put relevant clothing FIRST and accessories AFTER relevant clothing.
+  // If there are no clothing matches, accessories appear cleanly as their own group.
+  const clothingPool = dedupedByStyle.filter((p) => !isUnsizedAccessory(p));
+  const accessoryPool = dedupedByStyle.filter((p) => isUnsizedAccessory(p));
 
-  while (pool.length > 0) {
-    const nextPos = result.length;
-    const prev = nextPos > 0 ? result[nextPos - 1] : null;
-    const recentWindow = result.slice(Math.max(0, result.length - 10));
-    const topScore = pool[0].score;
+  const orderPool = (inputPool: RankedProduct[]): RankedProduct[] => {
+    const pool = [...inputPool];
+    const out: RankedProduct[] = [];
+    const RETAILER_TOLERANCE = 0.55;
+    const retailerCountsTop10 = new Map<string, number>();
 
-    let chosenIdx = 0;
+    while (pool.length > 0) {
+      const nextPos = out.length;
+      const prev = nextPos > 0 ? out[nextPos - 1] : null;
+      const recentWindow = out.slice(Math.max(0, out.length - 10));
+      const topScore = pool[0].score;
 
-    // On default Discover decks (!filters), ensure at least 1-2 eligible style-matched
-    // accessories (bags, jewelry, belts, sunglasses) mix into the first 10 cards.
-    if (!filters && (nextPos === 3 || nextPos === 7) && accessoriesInTop10 < 2) {
-      const accIdx = pool.findIndex(
-        (c) =>
-          isUnsizedAccessory(c) &&
-          (!prev || c.retailer.toLowerCase() !== prev.retailer.toLowerCase()) &&
-          !recentWindow.some((r) => isNearDuplicate(r, c))
-      );
-      if (accIdx !== -1) {
-        const accPicked = pool.splice(accIdx, 1)[0];
-        accessoriesInTop10 += 1;
-        const rk = accPicked.retailer.toLowerCase();
-        retailerCountsTop10.set(rk, (retailerCountsTop10.get(rk) ?? 0) + 1);
-        result.push(accPicked);
-        continue;
-      }
-    }
+      let chosenIdx = 0;
 
-    if (nextPos > 0) {
-      const candidateOk = (c: RankedProduct, strictCap: boolean) => {
-        if (prev && c.retailer.toLowerCase() === prev.retailer.toLowerCase()) return false;
-        if (recentWindow.some((r) => isNearDuplicate(r, c))) return false;
-        if (strictCap && nextPos < 10) {
-          const cnt = retailerCountsTop10.get(c.retailer.toLowerCase()) ?? 0;
-          if (cnt >= 2) return false;
-        }
-        return true;
-      };
+      if (nextPos > 0) {
+        const candidateOk = (c: RankedProduct, strictCap: boolean) => {
+          if (prev && c.retailer.toLowerCase() === prev.retailer.toLowerCase()) return false;
+          if (recentWindow.some((r) => isNearDuplicate(r, c))) return false;
+          if (strictCap && nextPos < 10) {
+            const cnt = retailerCountsTop10.get(c.retailer.toLowerCase()) ?? 0;
+            if (cnt >= 2) return false;
+          }
+          return true;
+        };
 
-      // Pass 1: comparably relevant + different retailer + no near-duplicate + <=2 in top 10
-      const idx1 = pool.findIndex(
-        (c) => topScore - c.score <= RETAILER_TOLERANCE && candidateOk(c, true)
-      );
-      if (idx1 !== -1) {
-        chosenIdx = idx1;
-      } else {
-        // Pass 2: comparably relevant + different retailer + no near-duplicate
-        const idx2 = pool.findIndex(
-          (c) => topScore - c.score <= RETAILER_TOLERANCE && candidateOk(c, false)
+        const idx1 = pool.findIndex(
+          (c) => topScore - c.score <= RETAILER_TOLERANCE && candidateOk(c, true)
         );
-        if (idx2 !== -1) {
-          chosenIdx = idx2;
+        if (idx1 !== -1) {
+          chosenIdx = idx1;
         } else {
-          // Pass 3: avoid near-duplicate if possible
-          const idx3 = pool.findIndex((c) => !recentWindow.some((r) => isNearDuplicate(r, c)));
-          if (idx3 !== -1) chosenIdx = idx3;
+          const idx2 = pool.findIndex(
+            (c) => topScore - c.score <= RETAILER_TOLERANCE && candidateOk(c, false)
+          );
+          if (idx2 !== -1) {
+            chosenIdx = idx2;
+          } else {
+            const idx3 = pool.findIndex((c) => !recentWindow.some((r) => isNearDuplicate(r, c)));
+            if (idx3 !== -1) chosenIdx = idx3;
+          }
         }
       }
-    }
 
-    const picked = pool.splice(chosenIdx, 1)[0];
-    if (nextPos < 10) {
-      const rk = picked.retailer.toLowerCase();
-      retailerCountsTop10.set(rk, (retailerCountsTop10.get(rk) ?? 0) + 1);
+      const picked = pool.splice(chosenIdx, 1)[0];
+      if (nextPos < 10) {
+        const rk = picked.retailer.toLowerCase();
+        retailerCountsTop10.set(rk, (retailerCountsTop10.get(rk) ?? 0) + 1);
+      }
+      out.push(picked);
     }
-    result.push(picked);
-  }
+    return out;
+  };
 
+  const result = [...orderPool(clothingPool), ...orderPool(accessoryPool)];
   return typeof limit === "number" && limit > 0 ? result.slice(0, limit) : result;
 }

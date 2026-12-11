@@ -579,10 +579,11 @@ function detectCategory(title: string, productType: string): string {
     return "bags";
   if (/\b(dress|gown|jumpsuit|romper)\b/.test(combined)) return "dresses";
   if (/\b(skirt|skort)\b/.test(combined)) return "skirts";
+  if (/\b(short|shorts)\b/.test(combined)) return "pants";
   if (/\b(coat|trench|overcoat|parka|puffer)\b/.test(combined)) return "coats";
   if (/\b(blazer|jacket|moto|bomber|vest)\b/.test(combined)) return "jackets";
   if (/\b(jean|denim)\b/.test(combined)) return "denim";
-  if (/\b(pant|trouser|chino|wide leg|legging|short)\b/.test(combined)) return "pants";
+  if (/\b(pant|trouser|chino|wide leg|legging)\b/.test(combined)) return "pants";
   if (/\b(sweater|knit|cardigan|cashmere|pullover|turtleneck|hoodie|crewneck)\b/.test(combined))
     return "knitwear";
   if (/\b(boot|shoe|loafer|heel|sandal|sneaker|flat|mule)\b/.test(combined)) return "shoes";
