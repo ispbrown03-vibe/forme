@@ -19,6 +19,66 @@ export interface LiveStoreConfig {
  * US-shipping stores carrying US size 14–20 and 1X–3X.
  */
 export const LIVE_SHOPIFY_STORES: LiveStoreConfig[] = [
+  // Accessible & trendy US-shipping stores (Edikted, Peppermayo US)
+  {
+    retailer: "Edikted",
+    brand: "EDIKTED",
+    baseUrl: "https://edikted.com",
+    shipsToUs: true,
+    inSeededCatalog: false,
+    styleHints: ["trendy", "casual", "streetwear", "going-out", "y2k", "edgy", "relaxed", "everyday"],
+    priceTier: "accessible",
+    extendedSizes: true,
+  },
+  {
+    retailer: "Peppermayo US",
+    brand: "PEPPERMAYO",
+    baseUrl: "https://us.peppermayo.com",
+    shipsToUs: true,
+    inSeededCatalog: false,
+    styleHints: ["trendy", "going-out", "romantic", "colorful", "evening", "vintage"],
+    priceTier: "accessible",
+  },
+  // Classic, preppy, coastal & timeless minimalist stores (Faherty, Tuckernuck, AYR, Hill House Home)
+  {
+    retailer: "Faherty",
+    brand: "FAHERTY",
+    baseUrl: "https://fahertybrand.com",
+    shipsToUs: true,
+    inSeededCatalog: false,
+    styleHints: ["classic", "casual", "preppy", "relaxed", "everyday", "coastal", "timeless"],
+    priceTier: "mid-high",
+    extendedSizes: true,
+  },
+  {
+    retailer: "Tuckernuck",
+    brand: "TUCKERNUCK",
+    baseUrl: "https://tnuck.com",
+    shipsToUs: true,
+    inSeededCatalog: false,
+    styleHints: ["classic", "preppy", "tailored", "timeless", "romantic", "structured", "colorful"],
+    priceTier: "mid-high",
+    extendedSizes: true,
+  },
+  {
+    retailer: "AYR",
+    brand: "AYR",
+    baseUrl: "https://www.ayr.com",
+    shipsToUs: true,
+    inSeededCatalog: false,
+    styleHints: ["classic", "minimalist", "tailored", "clean", "everyday", "timeless", "denim"],
+    priceTier: "mid",
+  },
+  {
+    retailer: "Hill House Home",
+    brand: "HILL HOUSE HOME",
+    baseUrl: "https://www.hillhousehome.com",
+    shipsToUs: true,
+    inSeededCatalog: false,
+    styleHints: ["romantic", "classic", "preppy", "vintage", "feminine", "colorful"],
+    priceTier: "mid-high",
+    extendedSizes: true,
+  },
   // Size-inclusive & unfamiliar US-shipping stores outside the existing 11-store Neon catalog
   {
     retailer: "Gorjana",

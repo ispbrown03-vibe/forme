@@ -30,6 +30,32 @@ export const RETAILER_SIZE_CHARTS: Record<string, SizeChartEntry[]> = {
     { retailerSize: "L", usNumeric: ["12", "14"], rangeLabel: "US 12–14" },
     { retailerSize: "XL", usNumeric: ["16"], rangeLabel: "US 16" },
   ],
+  // Verified from https://www.everlane.com women's size guide
+  everlane: [
+    { retailerSize: "XS", usNumeric: ["00", "0"], rangeLabel: "US 00–0" },
+    { retailerSize: "S", usNumeric: ["2", "4"], rangeLabel: "US 2–4" },
+    { retailerSize: "M", usNumeric: ["6", "8"], rangeLabel: "US 6–8" },
+    { retailerSize: "L", usNumeric: ["10", "12"], rangeLabel: "US 10–12" },
+    { retailerSize: "XL", usNumeric: ["14", "16"], rangeLabel: "US 14–16" },
+    { retailerSize: "XXL", usNumeric: ["18", "20"], rangeLabel: "US 18–20" },
+  ],
+  // Verified from https://edikted.com size chart
+  edikted: [
+    { retailerSize: "XS", usNumeric: ["0", "2"], rangeLabel: "US 0–2" },
+    { retailerSize: "S", usNumeric: ["4", "6"], rangeLabel: "US 4–6" },
+    { retailerSize: "M", usNumeric: ["8", "10"], rangeLabel: "US 8–10" },
+    { retailerSize: "L", usNumeric: ["12"], rangeLabel: "US 12" },
+    { retailerSize: "XL", usNumeric: ["14"], rangeLabel: "US 14" },
+    { retailerSize: "XXL", usNumeric: ["16"], rangeLabel: "US 16" },
+  ],
+  // Verified from https://fahertybrand.com women's size guide
+  faherty: [
+    { retailerSize: "XS", usNumeric: ["0", "2"], rangeLabel: "US 0–2" },
+    { retailerSize: "S", usNumeric: ["4", "6"], rangeLabel: "US 4–6" },
+    { retailerSize: "M", usNumeric: ["8", "10"], rangeLabel: "US 8–10" },
+    { retailerSize: "L", usNumeric: ["12", "14"], rangeLabel: "US 12–14" },
+    { retailerSize: "XL", usNumeric: ["16", "18"], rangeLabel: "US 16–18" },
+  ],
 };
 
 export interface RetailerSizeMatch {
