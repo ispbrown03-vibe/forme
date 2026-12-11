@@ -462,6 +462,7 @@ export function rankUnseenProducts(params: {
   const result: RankedProduct[] = [];
   const RETAILER_TOLERANCE = 0.55;
   const retailerCountsTop10 = new Map<string, number>();
+  let accessoriesInTop10 = 0;
 
   while (pool.length > 0) {
     const nextPos = result.length;
@@ -470,6 +471,25 @@ export function rankUnseenProducts(params: {
     const topScore = pool[0].score;
 
     let chosenIdx = 0;
+
+    // On default Discover decks (!filters), ensure at least 1-2 eligible style-matched
+    // accessories (bags, jewelry, belts, sunglasses) mix into the first 10 cards.
+    if (!filters && (nextPos === 3 || nextPos === 7) && accessoriesInTop10 < 2) {
+      const accIdx = pool.findIndex(
+        (c) =>
+          isUnsizedAccessory(c) &&
+          (!prev || c.retailer.toLowerCase() !== prev.retailer.toLowerCase()) &&
+          !recentWindow.some((r) => isNearDuplicate(r, c))
+      );
+      if (accIdx !== -1) {
+        const accPicked = pool.splice(accIdx, 1)[0];
+        accessoriesInTop10 += 1;
+        const rk = accPicked.retailer.toLowerCase();
+        retailerCountsTop10.set(rk, (retailerCountsTop10.get(rk) ?? 0) + 1);
+        result.push(accPicked);
+        continue;
+      }
+    }
 
     if (nextPos > 0) {
       const candidateOk = (c: RankedProduct, strictCap: boolean) => {
