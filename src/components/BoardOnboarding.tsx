@@ -376,6 +376,11 @@ export default function BoardOnboarding({
         return;
       }
       setBoardStatus(data.profile.boardStatus);
+      try {
+        window.sessionStorage.removeItem(`forme:discover-session:${initialProfile.userId}`);
+      } catch {
+        // Ignore
+      }
       router.push("/discover");
       router.refresh();
     } catch {

@@ -132,6 +132,14 @@ export default function SignupPage() {
             >
               {loading ? "CREATING ACCOUNT..." : "CREATE ACCOUNT →"}
             </button>
+
+            <p className="field-hint" style={{ marginTop: 6 }}>
+              By creating an account, you acknowledge FORME’s{" "}
+              <Link href="/privacy" className="retailer-link">
+                Privacy Notice
+              </Link>{" "}
+              (how your style profile, optional photos, and beta activity are handled).
+            </p>
           </form>
 
           <div style={{ marginTop: "auto", paddingTop: 14, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>

@@ -31,7 +31,7 @@ export default async function SavedPage() {
           </nav>
         </header>
 
-        <SavedListClient initialItems={items} userEmail={user.email} />
+        <SavedListClient initialItems={items} userEmail={user.email} userId={user.id} />
       </main>
     </div>
   );

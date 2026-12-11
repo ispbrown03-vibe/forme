@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { hashPassword, issueSessionCookie } from "@/lib/auth";
-import { createUser, findUserByEmail } from "@/lib/store";
+import { createUser, findUserByEmail, recordAnalyticsEvent } from "@/lib/store";
 
 const SignupSchema = z.object({
   name: z.string().trim().min(1, "Enter your name.").max(80),
@@ -39,6 +39,7 @@ export async function POST(request: Request) {
     });
 
     await issueSessionCookie(user.id);
+    await recordAnalyticsEvent({ userId: user.id, eventName: "signup" });
     return NextResponse.json({ user }, { status: 201 });
   } catch (err) {
     const msg = err instanceof Error && err.message === "EMAIL_EXISTS"

@@ -7,6 +7,7 @@ import {
   getTasteProfile,
   listProducts,
   listUserSwipes,
+  recordAnalyticsEvent,
   recordSwipeDecision,
 } from "@/lib/store";
 
@@ -49,6 +50,13 @@ export async function POST(request: Request) {
       decision: parsed.data.decision,
       clientRequestId: parsed.data.clientRequestId,
     });
+
+    if (!deduplicated) {
+      await recordAnalyticsEvent({
+        userId: user.id,
+        eventName: parsed.data.decision === "like" ? "swipe_like" : "swipe_pass",
+      });
+    }
 
     const [{ products, mode }, swipes, taste] = await Promise.all([
       listProducts({ activeOnly: true }),

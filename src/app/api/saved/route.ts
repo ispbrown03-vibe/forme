@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
-import { listSavedProducts, removeSavedProduct } from "@/lib/store";
+import {
+  listSavedProducts,
+  recordAnalyticsEvent,
+  removeSavedProduct,
+} from "@/lib/store";
 
 const RemoveSavedSchema = z.object({
   productId: z.string().trim().min(1),
@@ -46,6 +50,9 @@ export async function DELETE(request: Request) {
     userId: user.id,
     productId: parsed.data.productId,
   });
+  if (removed) {
+    await recordAnalyticsEvent({ userId: user.id, eventName: "saved_remove" });
+  }
   const items = await listSavedProducts(user.id);
 
   return NextResponse.json({

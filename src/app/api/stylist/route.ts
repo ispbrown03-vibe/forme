@@ -2,8 +2,17 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { parseStylistQuery } from "@/lib/ai";
 import { getCurrentUser } from "@/lib/auth";
-import { rankUnseenProducts } from "@/lib/ranking";
-import { getTasteProfile, listProducts, listUserSwipes } from "@/lib/store";
+import {
+  isVerificationFresh,
+  verifyExistingProductsLive,
+} from "@/lib/live-discovery";
+import { matchesFilters, rankUnseenProducts } from "@/lib/ranking";
+import {
+  getTasteProfile,
+  listProducts,
+  listUserSwipes,
+  updateProductVerification,
+} from "@/lib/store";
 
 const StylistSchema = z.object({
   query: z.string().trim().min(2, "Describe what you are looking for.").max(240),
@@ -37,24 +46,60 @@ export async function POST(request: Request) {
       listProducts({ activeOnly: true, usShippingOnly: true }),
     ]);
 
-    const filters = parsed.data.broadenColors
-      ? {
-          ...rawFilters,
-          color: undefined,
-          colors: [],
-          tags: [],
-          broadened: true,
-        }
-      : rawFilters;
-
     const swipes = user ? await listUserSwipes(user.id) : [];
     const taste = user ? await getTasteProfile(user.id) : null;
+    const requiredSize = taste?.preferredSize?.trim() || undefined;
+
+    const filters = {
+      ...(parsed.data.broadenColors
+        ? {
+            ...rawFilters,
+            color: undefined,
+            colors: [],
+            tags: [],
+            broadened: true,
+          }
+        : rawFilters),
+      ...(requiredSize ? { requiredSize } : {}),
+    };
+
+    // Enforce the same live stock & size verification used in Discover when a size is set
+    let workingProducts = catalog.products;
+    if (requiredSize) {
+      const preCandidates = workingProducts.filter(
+        (p) =>
+          p.active &&
+          p.shipsToUs &&
+          matchesFilters(p, { ...filters, requiredSize: undefined }) &&
+          !isVerificationFresh(p.sizeVerifiedAt)
+      );
+      if (preCandidates.length > 0) {
+        const updates = await verifyExistingProductsLive(preCandidates, 12);
+        if (updates.length > 0) {
+          await updateProductVerification(updates);
+          const updateMap = new Map(updates.map((u) => [u.id, u]));
+          workingProducts = workingProducts.map((p) => {
+            const u = updateMap.get(p.id);
+            if (!u) return p;
+            return {
+              ...p,
+              availableSizes: u.availableSizes,
+              sizeVerifiedAt: u.sizeVerifiedAt,
+              priceCents: u.priceCents ?? p.priceCents,
+              active: u.active ?? p.active,
+            };
+          });
+        }
+      }
+    }
 
     const matched = rankUnseenProducts({
-      products: catalog.products,
+      products: workingProducts,
       swipes,
       boardTags: taste?.boardTags ?? {},
       filters,
+      requiredSize,
+      maxBudgetCents: filters.maxPriceCents ?? taste?.maxBudgetCents ?? undefined,
       includeSwipedForSearch: true,
     });
 

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import React, { useState } from "react";
 import { formatPrice, formatRetailerHost, toProxyImageUrl } from "@/lib/fixtures";
 import type { Product } from "@/lib/types";
@@ -8,15 +9,31 @@ import type { Product } from "@/lib/types";
 interface SavedListClientProps {
   initialItems: Product[];
   userEmail: string;
+  userId: string;
 }
 
 export default function SavedListClient({
   initialItems,
   userEmail,
+  userId,
 }: SavedListClientProps) {
+  const router = useRouter();
   const [items, setItems] = useState<Product[]>(initialItems);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const trackRetailerClick = () => {
+    try {
+      fetch("/api/analytics/click", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ event: "retailer_click" }),
+        keepalive: true,
+      }).catch(() => {});
+    } catch {
+      // Ignore
+    }
+  };
 
   const handleRemove = async (productId: string) => {
     if (removingId) return;
@@ -33,7 +50,16 @@ export default function SavedListClient({
         setError(data.error || "Could not remove that item right now.");
         return;
       }
-      setItems(Array.isArray(data.items) ? data.items : items.filter((p) => p.id !== productId));
+      const nextItems: Product[] = Array.isArray(data.items)
+        ? data.items
+        : items.filter((p) => p.id !== productId);
+      setItems(nextItems);
+      try {
+        window.sessionStorage.setItem(`forme:savedCount:${userId}`, String(nextItems.length));
+      } catch {
+        // Ignore
+      }
+      router.refresh();
     } catch {
       setError("Network error while removing item. Please try again.");
     } finally {
@@ -113,6 +139,7 @@ export default function SavedListClient({
                           href={item.canonicalUrl}
                           target="_blank"
                           rel="noopener noreferrer"
+                          onClick={trackRetailerClick}
                           title={`Opens ${item.retailer} in a new tab`}
                         >
                           <span>

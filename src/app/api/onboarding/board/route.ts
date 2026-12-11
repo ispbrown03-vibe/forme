@@ -2,7 +2,12 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { analyzeBoardImages, isModelKeyConfigured, normalizeBoardSummary } from "@/lib/ai";
 import { getCurrentUser } from "@/lib/auth";
-import { getTasteProfile, saveTasteProfile, updateUserName } from "@/lib/store";
+import {
+  getTasteProfile,
+  recordAnalyticsEvent,
+  saveTasteProfile,
+  updateUserName,
+} from "@/lib/store";
 
 const ALLOWED_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_FILES = 5;
@@ -274,6 +279,12 @@ export async function POST(request: Request) {
       boardStatus: hasSignal ? "analyzed" : "none",
       updatedAt: new Date().toISOString(),
     });
+    if (hasSignal) {
+      await recordAnalyticsEvent({
+        userId: user.id,
+        eventName: "onboarding_completed",
+      });
+    }
     return NextResponse.json({ ok: true, profile: saved });
   }
 

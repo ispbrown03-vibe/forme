@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { Pool } from "pg";
+import { isTestAccountEmail } from "./admin";
 import { LOOP01_FIXTURE_PRODUCTS } from "./fixtures";
 import type {
   AuthUser,
@@ -33,6 +34,14 @@ interface StoredResetToken {
   createdAt: string;
 }
 
+interface StoredAnalyticsEvent {
+  id: string;
+  userId: string;
+  eventName: string;
+  eventDay: string;
+  createdAt: string;
+}
+
 interface LocalDbSchema {
   users: StoredUser[];
   sessions: StoredSession[];
@@ -40,6 +49,7 @@ interface LocalDbSchema {
   products: Product[];
   swipeDecisions: SwipeDecision[];
   tasteProfiles: Record<string, TasteProfile>;
+  analyticsEvents?: StoredAnalyticsEvent[];
 }
 
 let pgPool: Pool | null = null;
@@ -1096,4 +1106,191 @@ export async function saveTasteProfile(profile: TasteProfile): Promise<TasteProf
   db.tasteProfiles[updated.userId] = updated;
   writeLocalDb(db);
   return updated;
+}
+
+// ---------------------------------------------------------------------------
+// Beta Activity Analytics (Privacy-safe: event_name, timestamp, internal user_id only)
+// ---------------------------------------------------------------------------
+
+export type AnalyticsEventName =
+  | "signup"
+  | "onboarding_completed"
+  | "swipe_like"
+  | "swipe_pass"
+  | "saved_remove"
+  | "retailer_click";
+
+export async function recordAnalyticsEvent(params: {
+  userId: string;
+  eventName: AnalyticsEventName;
+}): Promise<void> {
+  const id = `evt_${crypto.randomUUID()}`;
+  const nowIso = new Date().toISOString();
+  const eventDay = nowIso.slice(0, 10);
+
+  try {
+    if (isNeonConfigured()) {
+      const pool = getPgPool();
+      await pool.query(
+        `INSERT INTO analytics_events (id, user_id, event_name, event_day, created_at)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [id, params.userId, params.eventName, eventDay, nowIso]
+      );
+      return;
+    }
+
+    const db = readLocalDb();
+    db.analyticsEvents = db.analyticsEvents || [];
+    db.analyticsEvents.push({
+      id,
+      userId: params.userId,
+      eventName: params.eventName,
+      eventDay,
+      createdAt: nowIso,
+    });
+    writeLocalDb(db);
+  } catch {
+    // Analytics must never interrupt user-facing flows
+  }
+}
+
+export interface AdminBetaMetrics {
+  generatedAt: string;
+  totalSignups: number;
+  completedOnboardings: number;
+  usersWithSaves: number;
+  returningUsers: number;
+  excludedTestAccounts: number;
+  eventCounts: Record<string, number>;
+  recentUsers: Array<{
+    userId: string;
+    signupDate: string;
+    onboarded: boolean;
+    savedCount: number;
+    activeDays: number;
+    isReturning: boolean;
+  }>;
+}
+
+const RETURNING_ACTION_EVENTS = new Set([
+  "swipe_like",
+  "swipe_pass",
+  "retailer_click",
+]);
+
+export async function getAdminBetaMetrics(): Promise<AdminBetaMetrics> {
+  let allUsers: Array<{ id: string; email: string; createdAt: string }> = [];
+  let onboardedIds = new Set<string>();
+  let allSwipes: Array<{ userId: string; decision: string; createdAt: string }> = [];
+  let allEvents: Array<{ userId: string; eventName: string; eventDay: string }> = [];
+
+  if (isNeonConfigured()) {
+    const pool = getPgPool();
+    const [uRes, tRes, sRes, eRes] = await Promise.all([
+      pool.query(`SELECT id, email, created_at FROM users ORDER BY created_at DESC`),
+      pool.query(`SELECT user_id FROM taste_profiles WHERE board_status = 'analyzed'`),
+      pool.query(`SELECT user_id, decision, created_at FROM swipe_decisions`),
+      pool.query(`SELECT user_id, event_name, event_day FROM analytics_events`),
+    ]);
+
+    allUsers = uRes.rows.map((r) => ({
+      id: String(r.id),
+      email: String(r.email),
+      createdAt: new Date(r.created_at).toISOString(),
+    }));
+    onboardedIds = new Set(tRes.rows.map((r) => String(r.user_id)));
+    allSwipes = sRes.rows.map((r) => ({
+      userId: String(r.user_id),
+      decision: String(r.decision),
+      createdAt: new Date(r.created_at).toISOString(),
+    }));
+    allEvents = eRes.rows.map((r) => ({
+      userId: String(r.user_id),
+      eventName: String(r.event_name),
+      eventDay: String(r.event_day).slice(0, 10),
+    }));
+  } else {
+    const db = readLocalDb();
+    allUsers = db.users.map((u) => ({ id: u.id, email: u.email, createdAt: u.createdAt }));
+    for (const tp of Object.values(db.tasteProfiles)) {
+      if (tp.boardStatus === "analyzed") onboardedIds.add(tp.userId);
+    }
+    allSwipes = db.swipeDecisions.map((s) => ({
+      userId: s.userId,
+      decision: s.decision,
+      createdAt: s.createdAt,
+    }));
+    allEvents = (db.analyticsEvents || []).map((e) => ({
+      userId: e.userId,
+      eventName: e.eventName,
+      eventDay: e.eventDay,
+    }));
+  }
+
+  const betaUsers = allUsers.filter((u) => !isTestAccountEmail(u.email));
+  const excludedTestAccounts = allUsers.length - betaUsers.length;
+  const betaUserIds = new Set(betaUsers.map((u) => u.id));
+
+  const savedCountByUser = new Map<string, number>();
+  const actionDaysByUser = new Map<string, Set<string>>();
+
+  for (const s of allSwipes) {
+    if (!betaUserIds.has(s.userId)) continue;
+    if (s.decision === "like") {
+      savedCountByUser.set(s.userId, (savedCountByUser.get(s.userId) ?? 0) + 1);
+    }
+    const day = s.createdAt.slice(0, 10);
+    if (!actionDaysByUser.has(s.userId)) actionDaysByUser.set(s.userId, new Set());
+    actionDaysByUser.get(s.userId)!.add(day);
+  }
+
+  const eventCounts: Record<string, number> = {};
+  for (const e of allEvents) {
+    if (!betaUserIds.has(e.userId)) continue;
+    eventCounts[e.eventName] = (eventCounts[e.eventName] ?? 0) + 1;
+    if (RETURNING_ACTION_EVENTS.has(e.eventName)) {
+      if (!actionDaysByUser.has(e.userId)) actionDaysByUser.set(e.userId, new Set());
+      actionDaysByUser.get(e.userId)!.add(e.eventDay);
+    }
+  }
+
+  let completedOnboardings = 0;
+  let usersWithSaves = 0;
+  let returningUsers = 0;
+
+  const recentUsers = betaUsers.map((u) => {
+    const signupDay = u.createdAt.slice(0, 10);
+    const onboarded = onboardedIds.has(u.id);
+    const savedCount = savedCountByUser.get(u.id) ?? 0;
+    const actionDays = actionDaysByUser.get(u.id) ?? new Set<string>();
+    // Returning user: performed a swipe, save, or retailer click on a different calendar day
+    // than their signup day (or across >= 2 distinct calendar days). Counted once per user.
+    const hasDifferentDayAction =
+      actionDays.size >= 2 ||
+      Array.from(actionDays).some((d) => d !== signupDay);
+
+    if (onboarded) completedOnboardings += 1;
+    if (savedCount > 0) usersWithSaves += 1;
+    if (hasDifferentDayAction) returningUsers += 1;
+
+    return {
+      userId: u.id,
+      signupDate: signupDay,
+      onboarded,
+      savedCount,
+      activeDays: actionDays.size,
+      isReturning: hasDifferentDayAction,
+    };
+  });
+
+  return {
+    generatedAt: new Date().toISOString(),
+    totalSignups: betaUsers.length,
+    completedOnboardings,
+    usersWithSaves,
+    returningUsers,
+    excludedTestAccounts,
+    eventCounts,
+    recentUsers: recentUsers.slice(0, 50),
+  };
 }

@@ -776,19 +776,23 @@ function pickStoresForShopper(
   ).sort((a, b) => scoreStore(b) - scoreStore(a));
 
   const picked: LiveStoreConfig[] = [];
+  // Always include matching favorite-brand stores first so favorite brands are actively searched
+  for (const s of favoriteStores) {
+    if (!picked.some((p) => p.retailer === s.retailer)) picked.push(s);
+  }
   if (batchOffset === 0) {
-    for (const s of discoveryPool.slice(0, 4)) picked.push(s);
+    for (const s of discoveryPool.slice(0, 4)) {
+      if (!picked.some((p) => p.retailer === s.retailer)) picked.push(s);
+    }
   } else {
     const start = (batchOffset * 2) % Math.max(1, discoveryPool.length);
     const rotated = [
       ...discoveryPool.slice(start),
       ...discoveryPool.slice(0, start),
     ];
-    for (const s of rotated.slice(0, 4)) picked.push(s);
-  }
-
-  for (const s of favoriteStores) {
-    if (!picked.some((p) => p.retailer === s.retailer)) picked.push(s);
+    for (const s of rotated.slice(0, 4)) {
+      if (!picked.some((p) => p.retailer === s.retailer)) picked.push(s);
+    }
   }
   return picked.slice(0, 6);
 }
@@ -847,9 +851,9 @@ function buildSearchQueries(
     queries.push("dress");
   }
 
-  // If extended size 14..20 requested, also query "curve" or "dress" cleanly
-  if (isExtendedSizeRequest(taste.preferredSize) && queries.length < 3) {
-    queries.push("dress");
+  // If extended size 14..20 requested, prioritize curve / inclusive queries
+  if (isExtendedSizeRequest(taste.preferredSize)) {
+    return Array.from(new Set(["curve dress", "dress", ...queries])).slice(0, 2);
   }
 
   return Array.from(new Set(queries)).slice(0, 2);

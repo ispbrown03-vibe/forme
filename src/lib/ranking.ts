@@ -76,8 +76,43 @@ export function distinctProductTags(product: Product): string[] {
   return Array.from(set);
 }
 
+const COLOR_STYLE_WORDS = new Set([
+  "black", "white", "ivory", "cream", "ecru", "beige", "sand", "tan", "camel", "toffee",
+  "brown", "espresso", "chocolate", "mocha", "navy", "blue", "cobalt", "indigo", "azure",
+  "red", "cherry", "crimson", "burgundy", "bordeaux", "wine", "maroon", "green", "sage",
+  "olive", "forest", "emerald", "plum", "pink", "blush", "rose", "berry", "coral",
+  "yellow", "mustard", "butter", "grey", "gray", "charcoal", "graphite", "soot", "slate",
+  "lavender", "lilac", "multi", "floral", "stripe", "striped", "plaid", "check", "gingham",
+  "heathered", "dark", "light", "rich", "bright", "deep", "soft", "wash", "washed",
+]);
+
+/**
+ * Normalizes a product's brand + style title (stripping colorways after |, -, --, or "in <color>")
+ * so multiple color variants of the same garment collapse to one card per deck.
+ */
+export function canonicalStyleKey(p: Product): string {
+  const brand = p.brand.trim().toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  // Strip trailing colorway after "|", " -- ", " - ", or " in <color>"
+  let base = p.name
+    .split("|")[0]
+    .split(/\s+--\s+/)[0]
+    .split(/\s+-\s+/)[0]
+    .replace(/\s+in\s+[a-z0-9\s/]+$/i, "")
+    .toLowerCase();
+
+  const words = base
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter((w) => w.length > 1 && w !== "the" && !COLOR_STYLE_WORDS.has(w));
+
+  const styleSlug = words.join(" ") || base.replace(/[^a-z0-9]+/g, " ").trim();
+  return `${brand}::${styleSlug}`;
+}
+
 export function isNearDuplicate(a: Product, b: Product): boolean {
   if (a.brand.toLowerCase() !== b.brand.toLowerCase()) return false;
+  if (canonicalStyleKey(a) === canonicalStyleKey(b)) return true;
   if (
     a.category.toLowerCase() === b.category.toLowerCase() &&
     a.color.toLowerCase() === b.color.toLowerCase() &&
@@ -364,7 +399,18 @@ export function rankUnseenProducts(params: {
     return (orderIndex.get(a.id) ?? 0) - (orderIndex.get(b.id) ?? 0);
   });
 
-  const pool = [...scored];
+  // Hard-deduplicate by canonical product style so a deck never shows
+  // multiple colorways of the same garment (keeps the highest-ranked colorway).
+  const seenStyles = new Set<string>();
+  const dedupedByStyle: RankedProduct[] = [];
+  for (const item of scored) {
+    const key = canonicalStyleKey(item);
+    if (seenStyles.has(key)) continue;
+    seenStyles.add(key);
+    dedupedByStyle.push(item);
+  }
+
+  const pool = [...dedupedByStyle];
   const result: RankedProduct[] = [];
   const RETAILER_TOLERANCE = 0.55;
   const retailerCountsTop10 = new Map<string, number>();

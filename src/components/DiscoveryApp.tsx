@@ -127,6 +127,83 @@ export default function DiscoveryApp({
     initialLastDecisionId
   );
 
+  // Sync saved count from server & resume exact card when returning from /saved
+  useEffect(() => {
+    if (!user) return;
+    const sessionKey = `forme:discover-session:${user.id}`;
+    const profileSig = `${initialPreferredSize}|${initialMaxBudgetCents ?? ""}|${initialBoardStatus}`;
+
+    try {
+      const raw = window.sessionStorage.getItem(sessionKey);
+      if (raw) {
+        const saved = JSON.parse(raw) as {
+          profileSig?: string;
+          deck?: Product[];
+          batchTotal?: number;
+          shownIds?: string[];
+          batchOffset?: number;
+        };
+        if (
+          saved.profileSig === profileSig &&
+          Array.isArray(saved.deck) &&
+          saved.deck.length > 0
+        ) {
+          setDeck(saved.deck);
+          if (typeof saved.batchTotal === "number" && saved.batchTotal >= saved.deck.length) {
+            setBatchTotal(saved.batchTotal);
+          }
+          if (Array.isArray(saved.shownIds)) {
+            setShownIds(saved.shownIds);
+          }
+          if (typeof saved.batchOffset === "number") {
+            setBatchOffset(saved.batchOffset);
+          }
+        }
+      }
+      const cachedCount = window.sessionStorage.getItem(`forme:savedCount:${user.id}`);
+      if (cachedCount !== null && /^\d+$/.test(cachedCount)) {
+        setSavedCount(Number(cachedCount));
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
+    let cancelled = false;
+    fetch("/api/saved", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (cancelled || !d || typeof d.count !== "number") return;
+        setSavedCount(d.count);
+        if (Array.isArray(d.items)) {
+          setSavedItems(d.items.slice(0, 10));
+        }
+        try {
+          window.sessionStorage.setItem(`forme:savedCount:${user.id}`, String(d.count));
+        } catch {
+          // Ignore
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, initialPreferredSize, initialMaxBudgetCents, initialBoardStatus]);
+
+  const trackRetailerClick = useCallback(() => {
+    if (!user) return;
+    try {
+      fetch("/api/analytics/click", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ event: "retailer_click" }),
+        keepalive: true,
+      }).catch(() => {});
+    } catch {
+      // Ignore
+    }
+  }, [user]);
+
   const [guestHistory, setGuestHistory] = useState<
     Array<{ product: Product; decision: "like" | "pass" }>
   >([]);
@@ -158,6 +235,40 @@ export default function DiscoveryApp({
   const [lookFile, setLookFile] = useState<File | null>(null);
   const [lookLoading, setLookLoading] = useState<boolean>(false);
   const [lookSession, setLookSession] = useState<LookSession | null>(null);
+
+  // Persist current finite batch & card position so Saved -> Discover resumes on the exact same card
+  useEffect(() => {
+    if (!user || activeFilters || lookSession) return;
+    const sessionKey = `forme:discover-session:${user.id}`;
+    const profileSig = `${preferredSize}|${maxBudgetCents ?? ""}|${initialBoardStatus}`;
+    try {
+      window.sessionStorage.setItem(
+        sessionKey,
+        JSON.stringify({
+          profileSig,
+          deck,
+          batchTotal,
+          shownIds,
+          batchOffset,
+        })
+      );
+      window.sessionStorage.setItem(`forme:savedCount:${user.id}`, String(savedCount));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [
+    user,
+    activeFilters,
+    lookSession,
+    preferredSize,
+    maxBudgetCents,
+    initialBoardStatus,
+    deck,
+    batchTotal,
+    shownIds,
+    batchOffset,
+    savedCount,
+  ]);
 
   // Pointer drag state
   const cardRef = useRef<HTMLElement | null>(null);
@@ -1209,7 +1320,11 @@ export default function DiscoveryApp({
                       </span>
                     ) : activeCard.isDemo ? (
                       <span className="demo-pill">FIXTURE</span>
-                    ) : preferredSize ? (
+                    ) : preferredSize &&
+                      Array.isArray(activeCard.availableSizes) &&
+                      activeCard.availableSizes
+                        .map((s) => s.trim().toUpperCase())
+                        .includes(preferredSize.trim().toUpperCase()) ? (
                       <span className="demo-pill">
                         IN STOCK · {preferredSize}
                       </span>
@@ -1258,6 +1373,7 @@ export default function DiscoveryApp({
                         target="_blank"
                         rel="noopener noreferrer"
                         onPointerDown={(e) => e.stopPropagation()}
+                        onClick={trackRetailerClick}
                         title={`Opens ${activeCard.retailer} in a new tab`}
                       >
                         <span>

@@ -310,6 +310,9 @@ export default async function HomePage() {
           <Link href="/saved" className="home-nav-link">
             SAVED
           </Link>
+          <Link href="/privacy" className="home-nav-link">
+            PRIVACY
+          </Link>
         </div>
       </footer>
     </div>
