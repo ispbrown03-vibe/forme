@@ -112,6 +112,16 @@ export function formatRetailerHost(canonicalUrl: string, fallbackRetailer: strin
   }
 }
 
+export function toProxyImageUrl(imageUrl: string): string {
+  if (!imageUrl) return "";
+  if (imageUrl.startsWith("/")) return imageUrl;
+  const normalized = imageUrl.startsWith("//") ? `https:${imageUrl}` : imageUrl;
+  if (normalized.startsWith("https://") || normalized.startsWith("http://")) {
+    return `/api/image?url=${encodeURIComponent(normalized)}`;
+  }
+  return imageUrl;
+}
+
 export const LOOP01_FIXTURE_PRODUCTS: Product[] = [
   {
     id: "fixture-vesper-lane-knit",

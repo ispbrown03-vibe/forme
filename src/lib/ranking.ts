@@ -210,9 +210,39 @@ export function matchesFilters(product: Product, filters?: StylistFilters | null
   return true;
 }
 
+const STYLE_SYNONYMS: Record<string, string[]> = {
+  minimalist: ["minimalist", "clean", "sleek", "modern", "tailored", "structured", "editorial", "architectural"],
+  tailored: ["tailored", "structured", "blazer", "minimalist", "menswear", "workwear", "suit"],
+  vintage: ["vintage", "retro", "floral", "boho", "romantic", "plaid", "check", "print"],
+  romantic: ["romantic", "floral", "lace", "ruffle", "draped", "feminine", "boho", "vintage"],
+  boho: ["boho", "floral", "vintage", "romantic", "linen", "crochet", "tiered", "relaxed"],
+  streetwear: ["streetwear", "boxy", "oversized", "cargo", "hoodie", "nylon", "athletic", "athleisure", "workwear"],
+  casual: ["casual", "everyday", "relaxed", "lounge", "organic", "cotton", "denim"],
+  evening: ["evening", "going-out", "satin", "silk", "sleek", "draped", "gown", "cocktail"],
+  workwear: ["workwear", "twill", "utility", "canvas", "denim", "cord", "chore", "tailored"],
+  preppy: ["preppy", "polo", "rugby", "striped", "cable", "plaid", "cashmere"],
+  edgy: ["edgy", "moto", "leather", "streetwear", "hardware", "sleek"],
+  colorful: ["colorful", "floral", "print", "bold", "bright", "boho", "vintage"],
+};
+
+function expandStyleTokens(styles: string[]): { exact: Set<string>; expanded: Set<string> } {
+  const exact = new Set<string>();
+  const expanded = new Set<string>();
+  for (const raw of styles) {
+    const s = raw.trim().toLowerCase();
+    if (!s) continue;
+    exact.add(s);
+    expanded.add(s);
+    for (const syn of STYLE_SYNONYMS[s] || []) {
+      expanded.add(syn);
+    }
+  }
+  return { exact, expanded };
+}
+
 /**
- * Deterministic ranking engine with verified US shipping, modest brand boost,
- * near-duplicate suppression, and multi-retailer mixing across the first 10 cards.
+ * Deterministic ranking engine with verified US shipping, strict style relevance,
+ * modest brand boost, near-duplicate suppression, and multi-retailer mixing.
  */
 export function rankUnseenProducts(params: {
   products: Product[];
@@ -222,6 +252,7 @@ export function rankUnseenProducts(params: {
   includeSwipedForSearch?: boolean;
   maxBudgetCents?: number | null;
   requiredSize?: string;
+  preferredStyles?: string[];
   excludeIds?: Set<string>;
   limit?: number;
 }): RankedProduct[] {
@@ -233,6 +264,7 @@ export function rankUnseenProducts(params: {
     includeSwipedForSearch = false,
     maxBudgetCents,
     requiredSize,
+    preferredStyles = [],
     excludeIds,
     limit,
   } = params;
@@ -246,6 +278,16 @@ export function rankUnseenProducts(params: {
 
   const seenIds = new Set(swipes.map((s) => s.productId));
   const affinities = buildTagAffinities(boardTags, swipes, productsById);
+  const { exact: exactStyles, expanded: expandedStyles } = expandStyleTokens(preferredStyles);
+
+  // Track any tags the user has explicitly liked via swipes so swipe overrides still work
+  const likedSwipeTags = new Set<string>();
+  for (const s of swipes) {
+    if (s.decision !== "like") continue;
+    const p = productsById.get(s.productId);
+    if (!p) continue;
+    for (const t of p.tags) likedSwipeTags.add(t.trim().toLowerCase());
+  }
 
   const eligible = products.filter((p) => {
     if (!p.active || !p.shipsToUs) return false;
@@ -257,7 +299,19 @@ export function rankUnseenProducts(params: {
     if (requiredSize && !matchesRequestedSize(p.availableSizes, requiredSize)) {
       return false;
     }
-    return matchesFilters(p, filters);
+    if (!matchesFilters(p, filters)) return false;
+
+    // When explicit styles are chosen (outside manual Stylist search), require genuine style fit
+    // so off-style items never pad a short deck to 10 cards.
+    if (!filters && expandedStyles.size > 0) {
+      const pTags = distinctProductTags(p);
+      const fitsStyle = pTags.some((t) => expandedStyles.has(t));
+      const fitsLikedSwipe =
+        likedSwipeTags.size > 0 && p.tags.some((t) => likedSwipeTags.has(t.trim().toLowerCase()));
+      if (!fitsStyle && !fitsLikedSwipe) return false;
+    }
+
+    return true;
   });
 
   const scored: RankedProduct[] = eligible.map((product) => {
@@ -274,6 +328,18 @@ export function rankUnseenProducts(params: {
     const matchedCoreSum = coreTags.reduce((acc, t) => acc + (affinities[t] ?? 0), 0);
     const baseMean = coreTags.length > 0 ? matchedCoreSum / coreTags.length : 0;
 
+    // Explicit style bonus so style choices decisively differentiate decks
+    let styleBonus = 0;
+    if (exactStyles.size > 0) {
+      let exactHits = 0;
+      let synHits = 0;
+      for (const t of tags) {
+        if (exactStyles.has(t)) exactHits += 1;
+        else if (expandedStyles.has(t)) synHits += 1;
+      }
+      styleBonus = Math.min(1.5, exactHits * 0.75 + synHits * 0.25);
+    }
+
     // Bonus for custom title-token matches not already in coreTags
     let customTitleBonus = 0;
     const coreSet = new Set(coreTags);
@@ -287,7 +353,9 @@ export function rankUnseenProducts(params: {
     const brandAff = affinities[`brand:${product.brand.trim().toLowerCase()}`] ?? 0;
     const modestBrandBoost = Math.max(-0.2, Math.min(0.2, brandAff * 0.1));
 
-    const finalScore = Number((baseMean + customTitleBonus + modestBrandBoost).toFixed(6));
+    const finalScore = Number(
+      (baseMean + styleBonus + customTitleBonus + modestBrandBoost).toFixed(6)
+    );
     return { ...product, score: finalScore };
   });
 

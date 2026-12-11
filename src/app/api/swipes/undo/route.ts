@@ -64,6 +64,7 @@ export async function POST(request: Request) {
       boardTags: taste.boardTags,
       maxBudgetCents: taste.maxBudgetCents,
       requiredSize: taste.preferredSize || undefined,
+      preferredStyles: taste.boardSummary.style,
       limit: 10,
     });
 

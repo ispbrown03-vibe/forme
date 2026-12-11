@@ -917,6 +917,44 @@ export async function listSavedProducts(userId: string): Promise<Product[]> {
   return likedIds.map((id) => byId.get(id)).filter((p): p is Product => Boolean(p));
 }
 
+/**
+ * Permanently removes a saved (liked) product from the user's Saved list
+ * by converting its like decision to pass so it stays removed across sessions
+ * and does not resurface as a liked item.
+ */
+export async function removeSavedProduct(params: {
+  userId: string;
+  productId: string;
+}): Promise<{ removed: boolean }> {
+  const now = new Date().toISOString();
+
+  if (isNeonConfigured()) {
+    const pool = getPgPool();
+    const res = await pool.query(
+      `UPDATE swipe_decisions
+       SET decision = 'pass', updated_at = $3
+       WHERE user_id = $1 AND product_id = $2 AND decision = 'like'
+       RETURNING id`,
+      [params.userId, params.productId, now]
+    );
+    return { removed: (res.rowCount ?? 0) > 0 };
+  }
+
+  const db = readLocalDb();
+  let removed = false;
+  db.swipeDecisions = db.swipeDecisions.map((s) => {
+    if (s.userId === params.userId && s.productId === params.productId && s.decision === "like") {
+      removed = true;
+      return { ...s, decision: "pass" as DecisionType, updatedAt: now };
+    }
+    return s;
+  });
+  if (removed) {
+    writeLocalDb(db);
+  }
+  return { removed };
+}
+
 // ---------------------------------------------------------------------------
 // Taste Profiles (Pinterest Board Tags)
 // ---------------------------------------------------------------------------

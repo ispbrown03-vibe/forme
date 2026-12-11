@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { formatPrice, formatRetailerHost } from "@/lib/fixtures";
+import { formatPrice, formatRetailerHost, toProxyImageUrl } from "@/lib/fixtures";
 import type { AuthUser, Product, StylistFilters } from "@/lib/types";
 
 interface LookSlot {
@@ -1191,9 +1191,10 @@ export default function DiscoveryApp({
                       <img
                         key={activeCard.id}
                         className="card-image"
-                        src={activeCard.imageUrl}
+                        src={toProxyImageUrl(activeCard.imageUrl)}
                         alt={`${activeCard.brand} ${activeCard.name}`}
                         draggable={false}
+                        referrerPolicy="no-referrer"
                         onError={() =>
                           setBrokenImages((prev) => ({
                             ...prev,
@@ -1428,8 +1429,9 @@ export default function DiscoveryApp({
                     <li key={card.id} className="saved-item">
                       <img
                         className="saved-thumb"
-                        src={card.imageUrl}
+                        src={toProxyImageUrl(card.imageUrl)}
                         alt={card.name}
+                        referrerPolicy="no-referrer"
                       />
                       <div className="saved-meta">
                         <div className="saved-top">
@@ -1462,8 +1464,9 @@ export default function DiscoveryApp({
                     <li key={card.id} className="saved-item">
                       <img
                         className="saved-thumb"
-                        src={card.imageUrl}
+                        src={toProxyImageUrl(card.imageUrl)}
                         alt={card.name}
+                        referrerPolicy="no-referrer"
                       />
                       <div className="saved-meta">
                         <div className="saved-top">

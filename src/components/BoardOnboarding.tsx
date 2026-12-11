@@ -76,7 +76,29 @@ const LEAN_OPTIONS: Array<{ value: StyleLean; label: string }> = [
   { value: "both", label: "BOTH / FLUID" },
 ];
 
-const SIZE_OPTIONS = ["XXS", "XS", "S", "M", "L", "XL", "XXL", "0", "2", "4", "6", "8", "10", "12"];
+const SIZE_OPTIONS = [
+  "XXS",
+  "XS",
+  "S",
+  "M",
+  "L",
+  "XL",
+  "XXL",
+  "1X",
+  "2X",
+  "3X",
+  "0",
+  "2",
+  "4",
+  "6",
+  "8",
+  "10",
+  "12",
+  "14",
+  "16",
+  "18",
+  "20",
+];
 
 const BUDGET_PRESETS: Array<{ label: string; cents: number }> = [
   { label: "UNDER $100", cents: 10000 },

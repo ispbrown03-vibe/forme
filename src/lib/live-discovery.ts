@@ -9,16 +9,57 @@ export interface LiveStoreConfig {
   inSeededCatalog: boolean;
   styleHints: string[];
   priceTier: "accessible" | "mid" | "mid-high";
+  extendedSizes?: boolean;
 }
 
 /**
  * Verified US-shipping Shopify storefronts.
  * Includes both unfamiliar independent brands (inSeededCatalog: false)
- * and existing catalog stores (inSeededCatalog: true) for favorite-brand
- * searches and live stock/price verification.
+ * and existing catalog stores (inSeededCatalog: true), plus size-inclusive
+ * US-shipping stores carrying US size 14–20 and 1X–3X.
  */
 export const LIVE_SHOPIFY_STORES: LiveStoreConfig[] = [
-  // Unfamiliar US-shipping stores outside the existing 11-store Neon catalog
+  // Size-inclusive & unfamiliar US-shipping stores outside the existing 11-store Neon catalog
+  {
+    retailer: "Universal Standard",
+    brand: "UNIVERSAL STANDARD",
+    baseUrl: "https://www.universalstandard.com",
+    shipsToUs: true,
+    inSeededCatalog: false,
+    styleHints: ["minimalist", "tailored", "everyday", "clean", "structured", "modern", "relaxed", "black", "navy"],
+    priceTier: "accessible",
+    extendedSizes: true,
+  },
+  {
+    retailer: "Good American",
+    brand: "GOOD AMERICAN",
+    baseUrl: "https://www.goodamerican.com",
+    shipsToUs: true,
+    inSeededCatalog: false,
+    styleHints: ["sleek", "modern", "minimalist", "going-out", "streetwear", "denim", "evening", "black"],
+    priceTier: "accessible",
+    extendedSizes: true,
+  },
+  {
+    retailer: "Nooworks",
+    brand: "NOOWORKS",
+    baseUrl: "https://nooworks.com",
+    shipsToUs: true,
+    inSeededCatalog: false,
+    styleHints: ["colorful", "vintage", "boho", "floral", "romantic", "retro", "bold", "dresses", "tops"],
+    priceTier: "accessible",
+    extendedSizes: true,
+  },
+  {
+    retailer: "Big Bud Press",
+    brand: "BIG BUD PRESS",
+    baseUrl: "https://bigbudpress.com",
+    shipsToUs: true,
+    inSeededCatalog: false,
+    styleHints: ["vintage", "colorful", "retro", "workwear", "streetwear", "boxy", "pants", "tops"],
+    priceTier: "mid",
+    extendedSizes: true,
+  },
   {
     retailer: "Everlane",
     brand: "EVERLANE",
@@ -27,6 +68,7 @@ export const LIVE_SHOPIFY_STORES: LiveStoreConfig[] = [
     inSeededCatalog: false,
     styleHints: ["minimalist", "tailored", "everyday", "structured", "clean", "black", "navy", "neutral"],
     priceTier: "accessible",
+    extendedSizes: true,
   },
   {
     retailer: "Mate the Label",
@@ -90,6 +132,7 @@ export const LIVE_SHOPIFY_STORES: LiveStoreConfig[] = [
     inSeededCatalog: false,
     styleHints: ["vintage", "romantic", "boho", "floral", "midi", "dresses", "tops", "skirts"],
     priceTier: "mid-high",
+    extendedSizes: true,
   },
   {
     retailer: "Faithfull the Brand",
@@ -128,7 +171,7 @@ export const LIVE_SHOPIFY_STORES: LiveStoreConfig[] = [
     priceTier: "mid-high",
   },
 
-  // Existing seeded catalog stores (for favorite-brand live search + fresh stock checks)
+  // Existing seeded catalog stores
   {
     retailer: "The Frankie Shop",
     brand: "THE FRANKIE SHOP",
@@ -182,6 +225,7 @@ export const LIVE_SHOPIFY_STORES: LiveStoreConfig[] = [
     inSeededCatalog: true,
     styleHints: ["going-out", "colorful", "romantic", "trendy", "dresses", "tops", "skirts"],
     priceTier: "accessible",
+    extendedSizes: true,
   },
   {
     retailer: "Marine Layer",
@@ -200,6 +244,7 @@ export const LIVE_SHOPIFY_STORES: LiveStoreConfig[] = [
     inSeededCatalog: true,
     styleHints: ["vintage", "colorful", "romantic", "boho", "dresses", "tops", "skirts", "knitwear"],
     priceTier: "accessible",
+    extendedSizes: true,
   },
   {
     retailer: "Farm Rio",
@@ -241,57 +286,90 @@ export function isVerificationFresh(sizeVerifiedAt?: string): boolean {
 }
 
 /**
- * Normalizes a raw size label from Shopify variants or user input into a canonical token.
- * Examples: "Small" -> "S", "X-Small" -> "XS", "US 6" -> "6", "S (4-6)" -> "S", "M/L" -> "M"
+ * Normalizes a raw size label from Shopify variants or user input into one or more
+ * canonical size tokens.
+ * Handles standard letters (XXS..XXL), extended plus (1X..3X), US numeric (00..24),
+ * and Universal Standard's explicit US numeric ranges like "S_14-16" -> ["14", "16"].
  */
-export function normalizeSizeToken(raw: string): string {
-  const cleaned = raw
-    .trim()
-    .toUpperCase()
+export function normalizeSizeTokens(raw: string): string[] {
+  const upper = raw.trim().toUpperCase();
+  if (!upper) return [];
+
+  // Universal Standard explicit numeric range format: e.g. "S_14-16", "M_18-20", "4XS_00-0"
+  const usRangeMatch = upper.match(/_(\d{1,2})-(\d{1,2})\b/);
+  if (usRangeMatch) {
+    const low = usRangeMatch[1];
+    const high = usRangeMatch[2];
+    const tokens = [low, high].filter((t) =>
+      /^(00|0|2|4|6|8|10|12|14|16|18|20|22|24|26|28)$/.test(t)
+    );
+    if (tokens.length > 0) return Array.from(new Set(tokens));
+  }
+
+  const cleaned = upper
     .replace(/\s*\([^)]*\)/g, "") // strip "(4-6)", "(PETITE)"
     .replace(/^US\s+/i, "")
     .replace(/^SIZE\s+/i, "")
+    .replace(/W$/, "") // "16W" -> "16"
     .trim();
 
-  if (!cleaned) return "";
+  if (!cleaned) return [];
 
-  const exactMap: Record<string, string> = {
-    "XX-SMALL": "XXS",
-    "2XS": "XXS",
-    "XXS": "XXS",
-    "X-SMALL": "XS",
-    "EXTRA SMALL": "XS",
-    "XS": "XS",
-    "SMALL": "S",
-    "SM": "S",
-    "S": "S",
-    "MEDIUM": "M",
-    "MED": "M",
-    "MD": "M",
-    "M": "M",
-    "LARGE": "L",
-    "LG": "L",
-    "L": "L",
-    "X-LARGE": "XL",
-    "EXTRA LARGE": "XL",
-    "XL": "XL",
-    "XX-LARGE": "XXL",
-    "2XL": "XXL",
-    "XXL": "XXL",
-    "3XL": "3XL",
-    "ONE SIZE": "OS",
-    "O/S": "OS",
-    "OS": "OS",
+  const exactMap: Record<string, string[]> = {
+    "XX-SMALL": ["XXS"],
+    "2XS": ["XXS"],
+    "XXS": ["XXS"],
+    "X-SMALL": ["XS"],
+    "EXTRA SMALL": ["XS"],
+    "XS": ["XS"],
+    "SMALL": ["S"],
+    "SM": ["S"],
+    "S": ["S"],
+    "MEDIUM": ["M"],
+    "MED": ["M"],
+    "MD": ["M"],
+    "M": ["M"],
+    "LARGE": ["L"],
+    "LG": ["L"],
+    "L": ["L"],
+    "X-LARGE": ["XL"],
+    "EXTRA LARGE": ["XL"],
+    "XL": ["XL"],
+    "XX-LARGE": ["XXL"],
+    "2XL": ["XXL", "2X"],
+    "XXL": ["XXL"],
+    "0XL": ["XL"],
+    "1XL": ["1X"],
+    "1X": ["1X"],
+    "2X": ["2X"],
+    "3XL": ["3X"],
+    "3X": ["3X"],
+    "4XL": ["4X"],
+    "4X": ["4X"],
+    "5X": ["5X"],
+    "ONE SIZE": ["OS"],
+    "O/S": ["OS"],
+    "OS": ["OS"],
   };
 
   if (exactMap[cleaned]) return exactMap[cleaned];
 
-  // Numeric clothing / waist sizes (00, 0, 2, 4, 6, 8, 10, 12, 14, 16, 23..36)
-  if (/^(00|0|2|4|6|8|10|12|14|16|18|20|2[3-9]|3[0-6])$/.test(cleaned)) {
-    return cleaned;
+  // Numeric clothing / waist sizes (00, 0..24, 23..36)
+  if (/^(00|0|2|4|6|8|10|12|14|16|18|20|22|24|2[3-9]|3[0-6])$/.test(cleaned)) {
+    return [cleaned];
   }
 
-  return "";
+  // Explicit numeric range like "14-16" or "16/18"
+  const rangeMatch = cleaned.match(/^(00|0|2|4|6|8|10|12|14|16|18|20)[-/](0|2|4|6|8|10|12|14|16|18|20|22)$/);
+  if (rangeMatch) {
+    return [rangeMatch[1], rangeMatch[2]];
+  }
+
+  return [];
+}
+
+export function normalizeSizeToken(raw: string): string {
+  return normalizeSizeTokens(raw)[0] || "";
 }
 
 /**
@@ -302,15 +380,23 @@ export function matchesRequestedSize(
   availableSizes: string[] | undefined,
   requestedSize: string | undefined
 ): boolean {
-  const req = normalizeSizeToken(requestedSize || "");
-  if (!req) return true; // No size filter requested
+  const reqTokens = normalizeSizeTokens(requestedSize || "");
+  if (reqTokens.length === 0) return true; // No size filter requested
   if (!Array.isArray(availableSizes) || availableSizes.length === 0) {
     return false;
   }
-  const normalized = new Set(
-    availableSizes.map((s) => normalizeSizeToken(s)).filter(Boolean)
-  );
-  return normalized.has(req);
+  const normalized = new Set<string>();
+  for (const s of availableSizes) {
+    for (const tok of normalizeSizeTokens(s)) {
+      normalized.add(tok);
+    }
+  }
+  return reqTokens.some((req) => normalized.has(req));
+}
+
+function isExtendedSizeRequest(size: string): boolean {
+  const tok = normalizeSizeToken(size);
+  return ["14", "16", "18", "20", "22", "24", "XXL", "1X", "2X", "3X"].includes(tok);
 }
 
 interface ShopifyProductJs {
@@ -345,7 +431,6 @@ export function extractAvailableSizesFromShopifyJs(
   const variants = Array.isArray(data.variants) ? data.variants : [];
   if (variants.length === 0) return [];
 
-  // Determine which option slot (0, 1, or 2) represents Size
   let sizeOptionIdx = -1;
   const options = Array.isArray(data.options) ? data.options : [];
   for (let i = 0; i < options.length; i += 1) {
@@ -366,24 +451,25 @@ export function extractAvailableSizesFromShopifyJs(
     );
 
     if (sizeOptionIdx >= 0 && opts[sizeOptionIdx]) {
-      const tok = normalizeSizeToken(opts[sizeOptionIdx]);
-      if (tok) sizes.add(tok);
+      for (const tok of normalizeSizeTokens(opts[sizeOptionIdx])) {
+        sizes.add(tok);
+      }
       continue;
     }
 
-    // Fallback: inspect option slots or variant title parts for recognized size tokens
     let found = false;
     for (const o of opts) {
-      const tok = normalizeSizeToken(o);
-      if (tok) {
-        sizes.add(tok);
+      const toks = normalizeSizeTokens(o);
+      if (toks.length > 0) {
+        toks.forEach((t) => sizes.add(t));
         found = true;
       }
     }
     if (!found && v.title) {
       for (const part of v.title.split("/")) {
-        const tok = normalizeSizeToken(part);
-        if (tok) sizes.add(tok);
+        for (const tok of normalizeSizeTokens(part)) {
+          sizes.add(tok);
+        }
       }
     }
   }
@@ -494,9 +580,29 @@ async function fetchJsonWithTimeout<T>(url: string, timeoutMs = FETCH_TIMEOUT_MS
   }
 }
 
+async function verifyImageReachable(imageUrl: string): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
+  try {
+    const res = await fetch(imageUrl, {
+      method: "HEAD",
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; FORME/1.0)" },
+      redirect: "follow",
+      signal: controller.signal,
+    });
+    if (!res.ok) return false;
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    return ct.startsWith("image/") || ct === "";
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
- * Verifies a single Shopify product URL via `/products/<handle>.js` and returns
- * a verified Product record (or null if unavailable, missing image/price, or invalid).
+ * Verifies a single Shopify product URL via `/products/<handle>.js` and checks
+ * that its image URL is reachable before returning a verified Product record.
  */
 export async function verifyShopifyProductHandle(
   store: LiveStoreConfig,
@@ -516,6 +622,9 @@ export async function verifyShopifyProductHandle(
     normalizeImageUrl(data.featured_image) ||
     normalizeImageUrl(Array.isArray(data.images) ? data.images[0] : "");
   if (!imageUrl) return null;
+
+  const imgOk = await verifyImageReachable(imageUrl);
+  if (!imgOk) return null;
 
   const availableSizes = extractAvailableSizesFromShopifyJs(data);
   const category = detectCategory(data.title, data.type || "");
@@ -619,9 +728,9 @@ export async function verifyExistingProductsLive(
 
 /**
  * Selects which Shopify stores to search live for a shopper:
- * - Includes matching favorite-brand stores (up to 2)
- * - Always includes unfamiliar stores outside the existing catalog (3-4 stores)
- *   matched to the shopper's style tags, colors, and budget tier.
+ * - Heavily prioritizes stores matching the shopper's explicit style choices
+ * - Prioritizes size-inclusive stores when extended sizes (14..20, 1X..3X) are requested
+ * - Includes up to 1-2 matching favorite-brand stores + 4 unfamiliar stores
  */
 function pickStoresForShopper(
   taste: TasteProfile,
@@ -629,41 +738,55 @@ function pickStoresForShopper(
   batchOffset: number
 ): LiveStoreConfig[] {
   const favSet = new Set(taste.favoredBrands.map((b) => b.toUpperCase()));
-  const prefTokens = new Set<string>([
+  const styleTokens = new Set<string>(
+    taste.boardSummary.style.map((s) => s.toLowerCase())
+  );
+  const otherTokens = new Set<string>([
     ...Object.keys(taste.boardTags).filter((k) => !k.startsWith("brand:") && taste.boardTags[k] > 0),
-    ...taste.boardSummary.style,
-    ...taste.boardSummary.category,
-    ...taste.boardSummary.color,
+    ...taste.boardSummary.category.map((s) => s.toLowerCase()),
+    ...taste.boardSummary.color.map((s) => s.toLowerCase()),
     ...recentLikedTags,
   ]);
   const lowBudget =
     typeof taste.maxBudgetCents === "number" && taste.maxBudgetCents <= 16000;
+  const needExtended = isExtendedSizeRequest(taste.preferredSize);
 
   const scoreStore = (s: LiveStoreConfig): number => {
     let score = 0;
     for (const h of s.styleHints) {
-      if (prefTokens.has(h)) score += 2;
+      if (styleTokens.has(h)) score += 5; // Explicit style strongly steers store choice
+      else if (otherTokens.has(h)) score += 1.5;
     }
-    if (lowBudget && s.priceTier === "accessible") score += 3;
-    if (lowBudget && s.priceTier === "mid") score += 1.5;
-    if (lowBudget && s.priceTier === "mid-high") score -= 1.5;
+    if (needExtended) {
+      score += s.extendedSizes ? 8 : -4;
+    }
+    if (lowBudget && s.priceTier === "accessible") score += 2.5;
+    if (lowBudget && s.priceTier === "mid") score += 1;
+    if (lowBudget && s.priceTier === "mid-high") score -= 2;
     return score;
   };
 
-  const favoriteStores = LIVE_SHOPIFY_STORES.filter((s) => favSet.has(s.brand)).slice(0, 2);
-  const unfamiliarStores = LIVE_SHOPIFY_STORES.filter(
-    (s) => !s.inSeededCatalog && !favSet.has(s.brand)
+  const favoriteStores = LIVE_SHOPIFY_STORES.filter((s) => favSet.has(s.brand))
+    .sort((a, b) => scoreStore(b) - scoreStore(a))
+    .slice(0, 2);
+
+  // Allow searching both unfamiliar stores and extended-size catalog stores when extended size is needed
+  const discoveryPool = LIVE_SHOPIFY_STORES.filter(
+    (s) => (!s.inSeededCatalog || needExtended) && !favSet.has(s.brand)
   ).sort((a, b) => scoreStore(b) - scoreStore(a));
 
-  // Rotate unfamiliar stores on "Show me more" (batchOffset > 0) so fresh stores appear
-  const start = (batchOffset * 2) % Math.max(1, unfamiliarStores.length);
-  const rotatedUnfamiliar = [
-    ...unfamiliarStores.slice(start),
-    ...unfamiliarStores.slice(0, start),
-  ];
-
   const picked: LiveStoreConfig[] = [];
-  for (const s of rotatedUnfamiliar.slice(0, 4)) picked.push(s);
+  if (batchOffset === 0) {
+    for (const s of discoveryPool.slice(0, 4)) picked.push(s);
+  } else {
+    const start = (batchOffset * 2) % Math.max(1, discoveryPool.length);
+    const rotated = [
+      ...discoveryPool.slice(start),
+      ...discoveryPool.slice(0, start),
+    ];
+    for (const s of rotated.slice(0, 4)) picked.push(s);
+  }
+
   for (const s of favoriteStores) {
     if (!picked.some((p) => p.retailer === s.retailer)) picked.push(s);
   }
@@ -671,37 +794,62 @@ function pickStoresForShopper(
 }
 
 /**
- * Builds 1-2 short search queries from the shopper's style profile and recent likes.
+ * Builds 2 style-aware search queries from the shopper's explicit style, color, category, and recent likes.
  */
 function buildSearchQueries(
   taste: TasteProfile,
   recentLikedTags: string[],
   batchOffset: number
 ): string[] {
-  const categories = taste.boardSummary.category.length > 0
-    ? taste.boardSummary.category
-    : ["dress", "sweater", "jacket", "top", "pant"];
+  const styles = taste.boardSummary.style;
+  const categories =
+    taste.boardSummary.category.length > 0
+      ? taste.boardSummary.category
+      : ["dress", "top", "sweater", "pant", "jacket"];
   const colors = taste.boardSummary.color;
 
   const queries: string[] = [];
   const catIdx = batchOffset % categories.length;
-  const primaryCat = categories[catIdx].replace(/s$/, ""); // "dresses" -> "dress"
+  const primaryCat = categories[catIdx].replace(/s$/, "");
   const secondaryCat =
     categories[(catIdx + 1) % categories.length]?.replace(/s$/, "") || "top";
 
-  if (colors.length > 0) {
-    const color = colors[batchOffset % colors.length];
-    queries.push(`${color} ${primaryCat}`);
+  // Query 1: style-driven (e.g. "floral dress", "tailored blazer", "minimalist sweater")
+  if (styles.length > 0) {
+    const styleWord = styles[batchOffset % styles.length];
+    const queryMap: Record<string, string> = {
+      vintage: "floral",
+      boho: "floral",
+      romantic: "lace",
+      minimalist: "knit",
+      tailored: "blazer",
+      streetwear: "cargo",
+      evening: "satin",
+      workwear: "twill",
+    };
+    const mapped = queryMap[styleWord.toLowerCase()] || styleWord;
+    queries.push(`${mapped} ${primaryCat}`);
+  } else if (colors.length > 0) {
+    queries.push(`${colors[batchOffset % colors.length]} ${primaryCat}`);
   } else {
     queries.push(primaryCat);
   }
 
-  if (secondaryCat !== primaryCat) {
+  // Query 2: color + secondary category (or recent like)
+  if (colors.length > 0) {
+    const color = colors[batchOffset % colors.length];
+    queries.push(`${color} ${secondaryCat}`);
+  } else if (secondaryCat !== primaryCat) {
     queries.push(secondaryCat);
   } else if (recentLikedTags.length > 0) {
     queries.push(recentLikedTags[0]);
   } else {
-    queries.push("knit");
+    queries.push("dress");
+  }
+
+  // If extended size 14..20 requested, also query "curve" or "dress" cleanly
+  if (isExtendedSizeRequest(taste.preferredSize) && queries.length < 3) {
+    queries.push("dress");
   }
 
   return Array.from(new Set(queries)).slice(0, 2);
@@ -720,10 +868,9 @@ interface SuggestResponse {
 }
 
 /**
- * Runs ONE live product discovery pass across verified US-shipping Shopify stores
- * (including unfamiliar stores outside the existing catalog), verifies each
- * candidate's real image, listed USD price, direct product URL, US shipping,
- * and live per-size stock availability via `/products/<handle>.js`.
+ * Runs ONE live product discovery pass across verified US-shipping Shopify stores,
+ * verifying each candidate's real image, listed USD price, direct product URL,
+ * US shipping, and live per-size stock availability via `/products/<handle>.js`.
  */
 export async function runLiveProductDiscovery(params: {
   taste: TasteProfile;
@@ -740,7 +887,6 @@ export async function runLiveProductDiscovery(params: {
   const byId = new Map(params.existingProducts.map((p) => [p.id, p]));
   const seenUrls = new Set(params.existingProducts.map((p) => p.canonicalUrl.toLowerCase()));
 
-  // Recent liked tags from swipe history to steer "Show me more"
   const recentLikedTags: string[] = [];
   const recentLikes = params.swipes
     .filter((s) => s.decision === "like")
@@ -756,7 +902,6 @@ export async function runLiveProductDiscovery(params: {
   const stores = pickStoresForShopper(params.taste, recentLikedTags, batchOffset);
   const queries = buildSearchQueries(params.taste, recentLikedTags, batchOffset);
 
-  // Step 1: Search each store via Shopify predictive search (/search/suggest.json)
   const candidateHandles: Array<{ store: LiveStoreConfig; handle: string }> = [];
   const seenHandles = new Set<string>();
 
@@ -765,7 +910,7 @@ export async function runLiveProductDiscovery(params: {
       for (const q of queries) {
         const suggestUrl = `${store.baseUrl}/search/suggest.json?q=${encodeURIComponent(
           q
-        )}&resources[type]=product&resources[limit]=4`;
+        )}&resources[type]=product&resources[limit]=5`;
         const res = await fetchJsonWithTimeout<SuggestResponse>(suggestUrl, 3200);
         const items = res?.resources?.results?.products ?? [];
         for (const item of items) {
@@ -781,7 +926,7 @@ export async function runLiveProductDiscovery(params: {
           if (seenUrls.has(canonical)) continue;
           seenHandles.add(key);
           candidateHandles.push({ store, handle });
-          if (candidateHandles.filter((c) => c.store.retailer === store.retailer).length >= 4) {
+          if (candidateHandles.filter((c) => c.store.retailer === store.retailer).length >= 5) {
             break;
           }
         }
@@ -789,9 +934,8 @@ export async function runLiveProductDiscovery(params: {
     })
   );
 
-  // Step 2: Live-verify up to 16 candidate products in parallel via /products/<handle>.js
   const verified = await Promise.all(
-    candidateHandles.slice(0, 16).map(({ store, handle }) =>
+    candidateHandles.slice(0, 18).map(({ store, handle }) =>
       verifyShopifyProductHandle(store, handle)
     )
   );

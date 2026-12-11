@@ -112,6 +112,7 @@ export async function buildDiscoverDeck(params: {
     boardTags: taste.boardTags,
     maxBudgetCents: taste.maxBudgetCents,
     requiredSize: taste.preferredSize || undefined,
+    preferredStyles: taste.boardSummary.style,
     excludeIds: excludeSet,
     limit: FINITE_DECK_SIZE,
   });
@@ -120,7 +121,7 @@ export async function buildDiscoverDeck(params: {
     (p) => p.discoverySource === "live_discovery" && isVerificationFresh(p.sizeVerifiedAt)
   ).length;
 
-  const strongStyleMatches = preRanked.filter((p) => p.score >= 0.45).length;
+  const strongStyleMatches = preRanked.filter((p) => p.score >= 0.6).length;
 
   const shouldRunLiveDiscovery =
     allowLiveSearch &&
@@ -141,6 +142,7 @@ export async function buildDiscoverDeck(params: {
       swipes,
       boardTags: taste.boardTags,
       maxBudgetCents: taste.maxBudgetCents,
+      preferredStyles: taste.boardSummary.style,
       excludeIds: excludeSet,
     }).filter((p) => !swipedSet.has(p.id) && !isVerificationFresh(p.sizeVerifiedAt));
 
@@ -197,13 +199,14 @@ export async function buildDiscoverDeck(params: {
     }
   }
 
-  // Final deterministic ranking with strict budget, size, US shipping, diversity, and <= 10 limit
+  // Final deterministic ranking with strict budget, size, style fit, US shipping, diversity, and <= 10 limit
   const deck = rankUnseenProducts({
     products: workingProducts,
     swipes,
     boardTags: taste.boardTags,
     maxBudgetCents: taste.maxBudgetCents,
     requiredSize: taste.preferredSize || undefined,
+    preferredStyles: taste.boardSummary.style,
     excludeIds: excludeSet,
     limit: FINITE_DECK_SIZE,
   });
