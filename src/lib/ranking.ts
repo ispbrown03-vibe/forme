@@ -4,10 +4,63 @@ export interface RankedProduct extends Product {
   score: number;
 }
 
+const STOP_WORDS = new Set([
+  "the",
+  "in",
+  "of",
+  "and",
+  "with",
+  "for",
+  "by",
+  "a",
+  "an",
+  "black",
+  "white",
+  "cream",
+  "grey",
+  "gray",
+  "charcoal",
+  "navy",
+  "blue",
+  "red",
+  "green",
+  "sage",
+  "olive",
+  "pink",
+  "yellow",
+  "coral",
+  "cobalt",
+  "lavender",
+  "burgundy",
+  "plum",
+  "emerald",
+  "brown",
+  "espresso",
+  "tan",
+  "cacao",
+  "mushroom",
+  "cherry",
+  "berry",
+  "ivory",
+  "beige",
+]);
+
 export function clampAffinity(value: number): number {
   return Math.max(-5, Math.min(5, value));
 }
 
+function titleTokens(name: string): string[] {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 3);
+}
+
+/**
+ * Distinct non-brand product tags (explicit tags + category + color + meaningful title tokens)
+ * so custom user entries (e.g. "emerald", "plum", "plaid", "floral", "linen") match cleanly.
+ */
 export function distinctProductTags(product: Product): string[] {
   const set = new Set<string>();
   for (const raw of product.tags) {
@@ -16,13 +69,35 @@ export function distinctProductTags(product: Product): string[] {
   }
   if (product.category) set.add(product.category.trim().toLowerCase());
   if (product.color) set.add(product.color.trim().toLowerCase());
-  if (product.brand) set.add(`brand:${product.brand.trim().toLowerCase()}`);
+  for (const tok of titleTokens(product.name)) {
+    if (!STOP_WORDS.has(tok)) set.add(tok);
+  }
   return Array.from(set);
+}
+
+export function isNearDuplicate(a: Product, b: Product): boolean {
+  if (a.brand.toLowerCase() !== b.brand.toLowerCase()) return false;
+  if (
+    a.category.toLowerCase() === b.category.toLowerCase() &&
+    a.color.toLowerCase() === b.color.toLowerCase() &&
+    Math.abs(a.priceCents - b.priceCents) <= 500
+  ) {
+    return true;
+  }
+  const coreA = new Set(titleTokens(a.name).filter((w) => !STOP_WORDS.has(w)));
+  const coreB = new Set(titleTokens(b.name).filter((w) => !STOP_WORDS.has(w)));
+  if (coreA.size === 0 || coreB.size === 0) return false;
+  let overlap = 0;
+  for (const w of coreA) {
+    if (coreB.has(w)) overlap += 1;
+  }
+  const ratio = overlap / Math.min(coreA.size, coreB.size);
+  return ratio >= 0.6;
 }
 
 /**
  * Deterministic tag affinity table:
- * - Initialize each tag from boardTags/preferences at 0..+2 (favorite brands act as +2 boost)
+ * - Initialize each tag from boardTags/preferences at 0..+2
  * - Add +2 for each liked item containing that tag
  * - Subtract 1 for each passed item containing that tag
  * - Clamp combined affinity to [-5, +5]
@@ -48,6 +123,8 @@ export function buildTagAffinities(
     for (const tag of distinctProductTags(product)) {
       raw[tag] = (raw[tag] ?? 0) + delta;
     }
+    const brandKey = `brand:${product.brand.trim().toLowerCase()}`;
+    raw[brandKey] = (raw[brandKey] ?? 0) + (swipe.decision === "like" ? 0.5 : -0.5);
   }
 
   const clamped: Record<string, number> = {};
@@ -55,6 +132,16 @@ export function buildTagAffinities(
     clamped[tag] = clampAffinity(score);
   }
   return clamped;
+}
+
+function matchesColorWord(product: Product, requestedColor: string): boolean {
+  const c = requestedColor.trim().toLowerCase();
+  if (!c) return true;
+  if (product.color.toLowerCase() === c) return true;
+  const tagSet = new Set(product.tags.map((t) => t.trim().toLowerCase()));
+  if (tagSet.has(c)) return true;
+  const paddedName = ` ${product.name.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
+  return paddedName.includes(` ${c.replace(/-/g, " ")} `);
 }
 
 export function matchesFilters(product: Product, filters?: StylistFilters | null): boolean {
@@ -84,21 +171,30 @@ export function matchesFilters(product: Product, filters?: StylistFilters | null
   ) {
     return false;
   }
-  if (filters.color) {
-    const c = filters.color.toLowerCase();
-    const productTags = distinctProductTags(product);
-    const colorMatches =
-      product.color.toLowerCase() === c ||
-      productTags.includes(c) ||
-      product.name.toLowerCase().includes(c);
-    if (!colorMatches) return false;
+
+  // Multi-color OR list (e.g. "emerald or plum" -> matches emerald OR plum)
+  const colorList =
+    filters.colors && filters.colors.length > 0
+      ? filters.colors
+      : filters.color
+        ? [filters.color]
+        : [];
+  if (colorList.length > 0) {
+    const anyColorMatch = colorList.some((c) => matchesColorWord(product, c));
+    if (!anyColorMatch) return false;
   }
+
   if (filters.tags && filters.tags.length > 0) {
     const productTags = new Set(distinctProductTags(product));
-    const haystack = `${product.name} ${product.brand} ${product.category} ${product.color}`.toLowerCase();
+    const paddedHaystack = ` ${`${product.name} ${product.brand} ${product.category} ${product.color}`
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")} `;
     for (const requiredTag of filters.tags) {
       const normalized = requiredTag.toLowerCase();
-      if (!productTags.has(normalized) && !haystack.includes(normalized.replace(/-/g, " "))) {
+      if (
+        !productTags.has(normalized) &&
+        !paddedHaystack.includes(` ${normalized.replace(/-/g, " ")} `)
+      ) {
         return false;
       }
     }
@@ -108,15 +204,8 @@ export function matchesFilters(product: Product, filters?: StylistFilters | null
 }
 
 /**
- * Deterministic ranking engine with verified US shipping + retailer mixing:
- * 1. Enforce active && shipsToUs === true (exclude unknown/non-US shipping)
- * 2. Apply explicit budget/category/color/tag filters strictly BEFORE ranking
- * 3. Score each product by mean affinity of its distinct tags (+ favorite brand boost)
- * 4. Stable tie-break using catalog order
- * 5. Retailer mixing across the deck (especially first 10 cards): avoid back-to-back
- *    cards from the same retailer whenever a comparably relevant alternative exists
- *    (within score delta <= 0.75 of the top remaining item), and keep every 5th card
- *    diverse in brand/category.
+ * Deterministic ranking engine with verified US shipping, modest brand boost,
+ * near-duplicate suppression, and multi-retailer mixing across the first 10 cards.
  */
 export function rankUnseenProducts(params: {
   products: Product[];
@@ -145,14 +234,33 @@ export function rankUnseenProducts(params: {
 
   const scored: RankedProduct[] = eligible.map((product) => {
     const tags = distinctProductTags(product);
-    if (tags.length === 0) {
-      return { ...product, score: 0 };
+    const coreTags = Array.from(
+      new Set([
+        ...product.tags.map((t) => t.trim().toLowerCase()),
+        product.category.trim().toLowerCase(),
+        product.color.trim().toLowerCase(),
+      ].filter(Boolean))
+    );
+
+    // Give explicit preference/board/swipe matches strong signal; count extra title custom hits too
+    const matchedCoreSum = coreTags.reduce((acc, t) => acc + (affinities[t] ?? 0), 0);
+    const baseMean = coreTags.length > 0 ? matchedCoreSum / coreTags.length : 0;
+
+    // Bonus for custom title-token matches not already in coreTags
+    let customTitleBonus = 0;
+    const coreSet = new Set(coreTags);
+    for (const t of tags) {
+      if (!coreSet.has(t) && (affinities[t] ?? 0) > 0) {
+        customTitleBonus += 0.25 * affinities[t];
+      }
     }
-    const sum = tags.reduce((acc, t) => acc + (affinities[t] ?? 0), 0);
-    // Favorite brand acts as an explicit boost on top of tag mean
-    const brandBoost = (affinities[`brand:${product.brand.trim().toLowerCase()}`] ?? 0) * 0.25;
-    const mean = Number((sum / tags.length + brandBoost).toFixed(6));
-    return { ...product, score: mean };
+
+    // Modest favorite-brand boost (+0.20 max) so favorite brands lift matches without dominating
+    const brandAff = affinities[`brand:${product.brand.trim().toLowerCase()}`] ?? 0;
+    const modestBrandBoost = Math.max(-0.2, Math.min(0.2, brandAff * 0.1));
+
+    const finalScore = Number((baseMean + customTitleBonus + modestBrandBoost).toFixed(6));
+    return { ...product, score: finalScore };
   });
 
   scored.sort((a, b) => {
@@ -162,46 +270,55 @@ export function rankUnseenProducts(params: {
 
   const pool = [...scored];
   const result: RankedProduct[] = [];
-  const RETAILER_MIX_TOLERANCE = 0.75;
+  const RETAILER_TOLERANCE = 0.55;
+  const retailerCountsTop10 = new Map<string, number>();
 
   while (pool.length > 0) {
     const nextPos = result.length;
-    if (nextPos === 0) {
-      result.push(pool.shift()!);
-      continue;
-    }
-
-    const prev = result[nextPos - 1];
+    const prev = nextPos > 0 ? result[nextPos - 1] : null;
+    const recentWindow = result.slice(Math.max(0, result.length - 10));
     const topScore = pool[0].score;
-    const isFifthCard = (nextPos + 1) % 5 === 0;
 
-    if (isFifthCard) {
-      const altIdx = pool.findIndex(
-        (c) =>
-          c.retailer.toLowerCase() !== prev.retailer.toLowerCase() &&
-          (c.brand.toLowerCase() !== prev.brand.toLowerCase() ||
-            c.category.toLowerCase() !== prev.category.toLowerCase())
+    let chosenIdx = 0;
+
+    if (nextPos > 0) {
+      const candidateOk = (c: RankedProduct, strictCap: boolean) => {
+        if (prev && c.retailer.toLowerCase() === prev.retailer.toLowerCase()) return false;
+        if (recentWindow.some((r) => isNearDuplicate(r, c))) return false;
+        if (strictCap && nextPos < 10) {
+          const cnt = retailerCountsTop10.get(c.retailer.toLowerCase()) ?? 0;
+          if (cnt >= 2) return false;
+        }
+        return true;
+      };
+
+      // Pass 1: comparably relevant + different retailer + no near-duplicate + <=2 in top 10
+      const idx1 = pool.findIndex(
+        (c) => topScore - c.score <= RETAILER_TOLERANCE && candidateOk(c, true)
       );
-      if (altIdx !== -1) {
-        result.push(pool.splice(altIdx, 1)[0]);
-        continue;
+      if (idx1 !== -1) {
+        chosenIdx = idx1;
+      } else {
+        // Pass 2: comparably relevant + different retailer + no near-duplicate
+        const idx2 = pool.findIndex(
+          (c) => topScore - c.score <= RETAILER_TOLERANCE && candidateOk(c, false)
+        );
+        if (idx2 !== -1) {
+          chosenIdx = idx2;
+        } else {
+          // Pass 3: avoid near-duplicate if possible
+          const idx3 = pool.findIndex((c) => !recentWindow.some((r) => isNearDuplicate(r, c)));
+          if (idx3 !== -1) chosenIdx = idx3;
+        }
       }
     }
 
-    // Avoid back-to-back same retailer when a comparably relevant alternative exists
-    if (pool[0].retailer.toLowerCase() === prev.retailer.toLowerCase()) {
-      const altIdx = pool.findIndex(
-        (c) =>
-          c.retailer.toLowerCase() !== prev.retailer.toLowerCase() &&
-          topScore - c.score <= RETAILER_MIX_TOLERANCE
-      );
-      if (altIdx !== -1) {
-        result.push(pool.splice(altIdx, 1)[0]);
-        continue;
-      }
+    const picked = pool.splice(chosenIdx, 1)[0];
+    if (nextPos < 10) {
+      const rk = picked.retailer.toLowerCase();
+      retailerCountsTop10.set(rk, (retailerCountsTop10.get(rk) ?? 0) + 1);
     }
-
-    result.push(pool.shift()!);
+    result.push(picked);
   }
 
   return result;

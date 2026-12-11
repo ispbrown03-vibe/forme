@@ -230,6 +230,30 @@ test("US shipping enforcement + 10-card retailer mixing across two contrasting p
   // Re-run simplified US-shipping + retailer-mix check matching src/lib/ranking.ts
   const eligible = withUnknownShipping.filter((p) => p.active && p.shipsToUs === true);
   assert.equal(eligible.some((p) => p.id === "non-us-item"), false, "Unknown/non-US shipping items must be excluded");
-  assert.equal(eligible.length, 49);
-  assert.ok(new Set(eligible.map((p) => p.retailer)).size >= 7, "Catalog must span >= 7 US-shipping retailers");
+  assert.equal(eligible.length, 69);
+  assert.ok(new Set(eligible.map((p) => p.retailer)).size >= 10, "Catalog must span >= 10 US-shipping retailers");
+  assert.ok(eligible.filter((p) => p.priceCents <= 15000).length >= 35, "Catalog must include broad under-$150 options");
+
+  // Verify color tagging bug fixes (no substring matches like 'shirred' -> 'red' or 'tank' -> 'tan')
+  const shirredTop = eligible.find((p) => p.name.toLowerCase().includes("shirred top"));
+  if (shirredTop) assert.equal(shirredTop.color, "black");
+  const satinTank = eligible.find((p) => p.name.toLowerCase().includes("eire satin tank"));
+  if (satinTank) assert.equal(satinTank.color, "black");
+
+  // Verify multi-color OR filter strictly excludes off-color tops and over-budget items
+  const colorSet = ["emerald", "plum"];
+  const multiColorTops = eligible.filter((p) => {
+    if (p.category !== "tops") return false;
+    if (p.priceCents > 15000) return false;
+    const padded = ` ${p.name.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
+    const tags = distinctTags(p);
+    return colorSet.some((c) => p.color === c || tags.includes(c) || padded.includes(` ${c} `));
+  });
+  for (const item of multiColorTops) {
+    assert.ok(item.priceCents <= 15000);
+    assert.ok(
+      item.color === "emerald" || item.color === "plum" || item.tags.includes("emerald") || item.tags.includes("plum"),
+      `Off-color item slipped through: ${item.name} (${item.color})`
+    );
+  }
 });

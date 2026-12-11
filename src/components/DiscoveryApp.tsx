@@ -531,7 +531,7 @@ export default function DiscoveryApp({
     setNotice(null);
   };
 
-  const runStylistRequest = async (queryText: string) => {
+  const runStylistRequest = async (queryText: string, broadenColors = false) => {
     const q = queryText.trim();
     if (!q || stylistLoading) return;
 
@@ -545,7 +545,7 @@ export default function DiscoveryApp({
       const res = await fetch("/api/stylist", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query: q }),
+        body: JSON.stringify({ query: q, broadenColors }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -749,12 +749,15 @@ export default function DiscoveryApp({
 
   const activeFilterSummary = activeFilters
     ? [
-        activeFilters.color,
+        activeFilters.colors && activeFilters.colors.length > 0
+          ? activeFilters.colors.join(" OR ")
+          : activeFilters.color,
         activeFilters.category,
         ...(activeFilters.tags ?? []),
         typeof activeFilters.maxPriceCents === "number"
           ? `under ${formatPrice(activeFilters.maxPriceCents, activeFilters.currency)}`
           : null,
+        activeFilters.broadened ? "(broadened colors)" : null,
       ]
         .filter(Boolean)
         .join(" · ")
@@ -1340,34 +1343,61 @@ export default function DiscoveryApp({
               ) : null}
 
               <div className="summary-controls">
-                <button
-                  type="button"
-                  className="forme-btn forme-btn--outline"
-                  disabled={!canUndo || isBusy}
-                  onClick={handleUndo}
-                >
-                  UNDO
-                </button>
-                {activeFilters ? (
-                  <button
-                    type="button"
-                    className="forme-btn forme-btn--solid"
-                    onClick={clearStylistFilter}
-                  >
-                    CLEAR FILTER →
-                  </button>
-                ) : user ? (
-                  <Link href="/saved" className="forme-btn forme-btn--solid">
-                    OPEN SAVED ({savedCount}) →
-                  </Link>
+                {activeFilters &&
+                !activeFilters.broadened &&
+                ((activeFilters.colors && activeFilters.colors.length > 0) ||
+                  activeFilters.color ||
+                  (activeFilters.tags && activeFilters.tags.length > 0)) ? (
+                  <>
+                    <button
+                      type="button"
+                      className="forme-btn forme-btn--outline"
+                      onClick={clearStylistFilter}
+                    >
+                      CLEAR
+                    </button>
+                    <button
+                      type="button"
+                      className="forme-btn forme-btn--solid"
+                      onClick={() => runStylistRequest(stylistQuery, true)}
+                    >
+                      BROADEN COLORS{typeof activeFilters.maxPriceCents === "number"
+                        ? ` (KEEP ${formatPrice(activeFilters.maxPriceCents, activeFilters.currency)})`
+                        : ""} →
+                    </button>
+                  </>
                 ) : (
-                  <button
-                    type="button"
-                    className="forme-btn forme-btn--solid"
-                    onClick={handleRestartGuest}
-                  >
-                    SWIPE AGAIN →
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="forme-btn forme-btn--outline"
+                      disabled={!canUndo || isBusy}
+                      onClick={handleUndo}
+                    >
+                      UNDO
+                    </button>
+                    {activeFilters ? (
+                      <button
+                        type="button"
+                        className="forme-btn forme-btn--solid"
+                        onClick={clearStylistFilter}
+                      >
+                        CLEAR FILTER →
+                      </button>
+                    ) : user ? (
+                      <Link href="/saved" className="forme-btn forme-btn--solid">
+                        OPEN SAVED ({savedCount}) →
+                      </Link>
+                    ) : (
+                      <button
+                        type="button"
+                        className="forme-btn forme-btn--solid"
+                        onClick={handleRestartGuest}
+                      >
+                        SWIPE AGAIN →
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
             </section>

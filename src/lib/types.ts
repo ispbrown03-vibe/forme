@@ -63,10 +63,12 @@ export interface StylistFilters {
   rawQuery: string;
   category?: string;
   color?: string;
+  colors?: string[];
   maxPriceCents?: number;
   minPriceCents?: number;
   currency?: string;
   tags?: string[];
+  broadened?: boolean;
   source: "model" | "deterministic-fallback";
   warning?: string;
 }

@@ -5,6 +5,7 @@ import type { BoardTagSummary, StylistFilters } from "./types";
 const StylistModelOutputSchema = z.object({
   category: z.string().nullable().optional(),
   color: z.string().nullable().optional(),
+  colors: z.array(z.string()).optional(),
   maxPriceUsd: z.number().positive().nullable().optional(),
   minPriceUsd: z.number().nonnegative().nullable().optional(),
   currency: z.string().nullable().optional(),
@@ -256,11 +257,28 @@ Return ONLY valid JSON with keys "style", "color", "category", "silhouette", eac
  * Deterministic fallback parser so stylist search remains usable & testable
  * even when no external model key is configured or the provider is unavailable.
  */
+const RECOGNIZED_COLORS = Array.from(
+  new Set([
+    ...TAG_VOCABULARY.color,
+    "emerald",
+    "plum",
+    "green",
+    "purple",
+    "blue",
+    "brown",
+    "beige",
+    "gold",
+    "silver",
+  ])
+);
+
 export function parseStylistQueryDeterministic(rawQuery: string): StylistFilters {
   const q = rawQuery.trim().toLowerCase();
+  const padded = ` ${q.replace(/[^a-z0-9$]+/g, " ")} `;
   const filters: StylistFilters = {
     rawQuery: rawQuery.trim(),
     currency: "USD",
+    colors: [],
     tags: [],
     source: "deterministic-fallback",
   };
@@ -327,11 +345,16 @@ export function parseStylistQueryDeterministic(rawQuery: string): StylistFilters
     }
   }
 
-  for (const color of TAG_VOCABULARY.color) {
-    if (q.includes(color.replace(/-/g, " ")) || q.includes(color)) {
-      filters.color = color;
-      break;
+  const foundColors: string[] = [];
+  for (const color of RECOGNIZED_COLORS) {
+    const phrase = color.replace(/-/g, " ");
+    if (padded.includes(` ${phrase} `) || padded.includes(` ${color} `)) {
+      if (!foundColors.includes(color)) foundColors.push(color);
     }
+  }
+  if (foundColors.length > 0) {
+    filters.colors = foundColors;
+    filters.color = foundColors[0];
   }
 
   const tagPhrases: Record<string, string> = {
@@ -347,7 +370,12 @@ export function parseStylistQueryDeterministic(rawQuery: string): StylistFilters
     cropped: "cropped",
     "wide leg": "wide-leg",
     "wide-leg": "wide-leg",
-    architectural: "architectural",
+    vintage: "vintage",
+    romantic: "romantic",
+    boho: "boho",
+    coastal: "coastal",
+    sporty: "sporty",
+    preppy: "preppy",
     "quiet luxury": "quiet-luxury",
     workwear: "workwear",
   };
@@ -367,9 +395,11 @@ export async function parseStylistQuery(rawQuery: string): Promise<StylistFilter
     return { rawQuery: "", source: "deterministic-fallback" };
   }
 
+  const deterministic = parseStylistQueryDeterministic(trimmed);
+
   if (!isModelKeyConfigured()) {
     return {
-      ...parseStylistQueryDeterministic(trimmed),
+      ...deterministic,
       warning:
         "No AI model key configured; applied local structured filter parsing against the catalog.",
     };
@@ -378,9 +408,9 @@ export async function parseStylistQuery(rawQuery: string): Promise<StylistFilter
   const prompt = `Convert this fashion shopping request into structured catalog filters.
 Request: "${trimmed}"
 Allowed categories: ${TAG_VOCABULARY.category.join(", ")}
-Allowed colors: ${TAG_VOCABULARY.color.join(", ")}
+Example colors (preserve exact requested colors like "emerald" or "plum", and if the user asks for multiple colors like "emerald or plum", include ALL of them in the "colors" array): ${RECOGNIZED_COLORS.join(", ")}
 Allowed tags: ${Array.from(ALL_VALID_TAGS).join(", ")}
-Return ONLY valid JSON with keys: category (string|null), color (string|null), maxPriceUsd (number|null), minPriceUsd (number|null), currency ("USD"), tags (string[]).`;
+Return ONLY valid JSON with keys: category (string|null), colors (string[]), maxPriceUsd (number|null), minPriceUsd (number|null), currency ("USD"), tags (string[]). Never drop a requested color or budget cap.`;
 
   try {
     let text: string | undefined;
@@ -412,38 +442,46 @@ Return ONLY valid JSON with keys: category (string|null), color (string|null), m
     const validCategory = parsed.category
       ? (TAG_VOCABULARY.category as readonly string[]).includes(normalizeTag(parsed.category))
         ? normalizeTag(parsed.category)
-        : undefined
-      : undefined;
+        : deterministic.category
+      : deterministic.category;
 
-    const validColor = parsed.color
-      ? (TAG_VOCABULARY.color as readonly string[]).includes(normalizeTag(parsed.color))
-        ? normalizeTag(parsed.color)
-        : undefined
-      : undefined;
+    // Merge model colors + deterministic color safety net so requested colors like "emerald" or "plum" are NEVER dropped
+    const rawColors = [
+      ...(parsed.colors ?? []),
+      ...(parsed.color ? [parsed.color] : []),
+      ...(deterministic.colors ?? []),
+    ]
+      .map(normalizeTag)
+      .filter(Boolean);
+    const validColors = Array.from(new Set(rawColors));
 
+    const colorSet = new Set(validColors);
     const validTags = (parsed.tags ?? [])
       .map(normalizeTag)
-      .filter((t) => ALL_VALID_TAGS.has(t) && t !== validCategory && t !== validColor);
+      .filter((t) => ALL_VALID_TAGS.has(t) && t !== validCategory && !colorSet.has(t));
+
+    const maxPriceCents =
+      typeof parsed.maxPriceUsd === "number"
+        ? Math.round(parsed.maxPriceUsd * 100)
+        : deterministic.maxPriceCents;
 
     return {
       rawQuery: trimmed,
       category: validCategory,
-      color: validColor,
-      maxPriceCents:
-        typeof parsed.maxPriceUsd === "number"
-          ? Math.round(parsed.maxPriceUsd * 100)
-          : undefined,
+      color: validColors[0],
+      colors: validColors,
+      maxPriceCents,
       minPriceCents:
         typeof parsed.minPriceUsd === "number"
           ? Math.round(parsed.minPriceUsd * 100)
-          : undefined,
+          : deterministic.minPriceCents,
       currency: (parsed.currency || "USD").toUpperCase(),
       tags: validTags,
       source: "model",
     };
   } catch {
     return {
-      ...parseStylistQueryDeterministic(trimmed),
+      ...deterministic,
       warning:
         "AI stylist provider unavailable; applied deterministic catalog filters so browsing stays usable.",
     };

@@ -7,6 +7,7 @@ import { getTasteProfile, listProducts, listUserSwipes } from "@/lib/store";
 
 const StylistSchema = z.object({
   query: z.string().trim().min(2, "Describe what you are looking for.").max(240),
+  broadenColors: z.boolean().optional(),
 });
 
 export async function POST(request: Request) {
@@ -30,11 +31,21 @@ export async function POST(request: Request) {
       );
     }
 
-    const [user, filters, catalog] = await Promise.all([
+    const [user, rawFilters, catalog] = await Promise.all([
       getCurrentUser(),
       parseStylistQuery(parsed.data.query),
       listProducts({ activeOnly: true, usShippingOnly: true }),
     ]);
+
+    const filters = parsed.data.broadenColors
+      ? {
+          ...rawFilters,
+          color: undefined,
+          colors: [],
+          tags: [],
+          broadened: true,
+        }
+      : rawFilters;
 
     const swipes = user ? await listUserSwipes(user.id) : [];
     const taste = user ? await getTasteProfile(user.id) : null;
