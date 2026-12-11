@@ -36,8 +36,12 @@ interface DiscoveryAppProps {
   initialMode: "live-catalog" | "fixtures";
   initialTotalCatalog: number;
   initialSavedCount: number;
+  initialSavedItems?: Product[];
   initialLastDecisionId: string | null;
   initialBoardStatus: "none" | "skipped" | "analyzed";
+  initialPreferredSize?: string;
+  initialMaxBudgetCents?: number | null;
+  initialEmptyReason?: string | null;
   openLookInitially?: boolean;
 }
 
@@ -93,13 +97,29 @@ export default function DiscoveryApp({
   initialMode,
   initialTotalCatalog,
   initialSavedCount,
+  initialSavedItems = [],
   initialLastDecisionId,
   initialBoardStatus,
+  initialPreferredSize = "",
+  initialMaxBudgetCents = null,
+  initialEmptyReason = null,
   openLookInitially = false,
 }: DiscoveryAppProps) {
   const router = useRouter();
   const [user, setUser] = useState<AuthUser | null>(initialUser);
   const [deck, setDeck] = useState<Product[]>(initialDeck);
+  const [batchTotal, setBatchTotal] = useState<number>(initialDeck.length);
+  const [shownIds, setShownIds] = useState<string[]>(() =>
+    initialDeck.map((p) => p.id)
+  );
+  const [batchOffset, setBatchOffset] = useState<number>(0);
+  const [loadingMore, setLoadingMore] = useState<boolean>(false);
+  const [savedItems, setSavedItems] = useState<Product[]>(initialSavedItems);
+  const [preferredSize, setPreferredSize] = useState<string>(initialPreferredSize);
+  const [maxBudgetCents, setMaxBudgetCents] = useState<number | null>(
+    initialMaxBudgetCents
+  );
+  const [emptyReason, setEmptyReason] = useState<string | null>(initialEmptyReason);
   const [mode, setMode] = useState<"live-catalog" | "fixtures">(initialMode);
   const [totalCatalog, setTotalCatalog] = useState<number>(initialTotalCatalog);
   const [savedCount, setSavedCount] = useState<number>(initialSavedCount);
@@ -182,7 +202,7 @@ export default function DiscoveryApp({
     : activeFilters
       ? deck.length
       : user
-        ? totalCatalog
+        ? batchTotal
         : initialDeck.length;
 
   const swipedIndex = lookSession
@@ -192,7 +212,7 @@ export default function DiscoveryApp({
       : activeFilters
         ? 1
         : user
-          ? Math.min(totalCatalog, totalCatalog - deck.length + 1)
+          ? Math.min(batchTotal, Math.max(1, batchTotal - deck.length + 1))
           : Math.min(initialDeck.length, guestHistory.length + 1);
 
   const canUndo = lookSession
@@ -422,11 +442,19 @@ export default function DiscoveryApp({
           setLastDecisionId(data.lastDecisionId);
           setTotalCatalog(data.totalCatalog);
           setMode(data.mode);
+          if (decision === "like") {
+            setSavedItems((prev) =>
+              prev.some((p) => p.id === target.id) ? prev : [target, ...prev]
+            );
+          }
           if (activeFilters) {
             setDeck((prev) => prev.filter((p) => p.id !== target.id));
-            setPreSearchDeck(data.deck);
+            setPreSearchDeck((prev) =>
+              prev ? prev.filter((p) => p.id !== target.id) : prev
+            );
           } else {
-            setDeck(data.deck);
+            // Finite deck: advance locally within the current batch (no live search per swipe)
+            setDeck((prev) => prev.filter((p) => p.id !== target.id));
           }
           setExitDir(null);
           setDragDx(0);
@@ -511,7 +539,17 @@ export default function DiscoveryApp({
       setSavedCount(data.savedCount);
       setLastDecisionId(data.lastDecisionId);
       setTotalCatalog(data.totalCatalog);
-      setDeck(data.deck);
+      if (data.undone?.decision === "like") {
+        setSavedItems((prev) => prev.filter((p) => p.id !== data.undone.productId));
+      }
+      if (data.undoneProduct) {
+        setDeck((prev) => [
+          data.undoneProduct,
+          ...prev.filter((p) => p.id !== data.undoneProduct.id),
+        ]);
+      } else {
+        setDeck(data.deck);
+      }
       setActiveFilters(null);
       setPreSearchDeck(null);
       setStatusText("UNDONE");
@@ -522,6 +560,58 @@ export default function DiscoveryApp({
       setIsBusy(false);
     }
   }, [canUndo, guestHistory, isBusy, lastDecisionId, lookSession, user]);
+
+  const handleShowMore = useCallback(async () => {
+    if (!user || loadingMore) return;
+    setLoadingMore(true);
+    setNotice(null);
+    setWriteError(null);
+    setStatusText("FINDING MORE MATCHES...");
+    try {
+      const nextOffset = batchOffset + 1;
+      const res = await fetch("/api/discover", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          excludeIds: shownIds,
+          batchOffset: nextOffset,
+          forceLiveSearch: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setNotice(data.error || "Could not load more verified matches right now.");
+        setStatusText("SWIPE TO TEACH IT");
+        return;
+      }
+      const nextDeck: Product[] = Array.isArray(data.deck) ? data.deck : [];
+      setBatchOffset(nextOffset);
+      setDeck(nextDeck);
+      setBatchTotal(nextDeck.length);
+      setShownIds((prev) =>
+        Array.from(new Set([...prev, ...nextDeck.map((p) => p.id)]))
+      );
+      setTotalCatalog(data.totalCatalog ?? totalCatalog);
+      if (Array.isArray(data.savedItems)) {
+        setSavedItems(data.savedItems);
+      }
+      setPreferredSize(data.preferredSize ?? preferredSize);
+      setMaxBudgetCents(
+        data.maxBudgetCents !== undefined ? data.maxBudgetCents : maxBudgetCents
+      );
+      setEmptyReason(data.emptyReason ?? null);
+      setStatusText(
+        nextDeck.length > 0
+          ? `BATCH ${nextOffset + 1} · ${nextDeck.length} VERIFIED`
+          : "NO MORE MATCHES"
+      );
+    } catch {
+      setNotice("Network error while searching for more matches.");
+      setStatusText("SWIPE TO TEACH IT");
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [batchOffset, loadingMore, maxBudgetCents, preferredSize, shownIds, totalCatalog, user]);
 
   const handleRestartGuest = () => {
     setGuestHistory([]);
@@ -971,6 +1061,24 @@ export default function DiscoveryApp({
         </div>
       )}
 
+      {user && !activeFilters && !lookSession && (preferredSize || maxBudgetCents) && (
+        <div className="filter-banner" role="status">
+          <span>
+            PROFILE:{" "}
+            {[
+              preferredSize ? `SIZE ${preferredSize} IN STOCK` : null,
+              maxBudgetCents ? `UNDER ${formatPrice(maxBudgetCents)}` : null,
+              "US SHIPPING",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
+          <Link href="/onboarding" className="filter-clear-btn">
+            EDIT
+          </Link>
+        </div>
+      )}
+
       {stylistError && (
         <div className="inline-notice inline-notice--error" role="alert">
           <span>{stylistError}</span>
@@ -1098,9 +1206,15 @@ export default function DiscoveryApp({
                       <span className="demo-pill">
                         {lookSession.slots[lookSession.slotIndex]?.label.toUpperCase()}
                       </span>
-                    ) : (
-                      activeCard.isDemo && <span className="demo-pill">FIXTURE</span>
-                    )}
+                    ) : activeCard.isDemo ? (
+                      <span className="demo-pill">FIXTURE</span>
+                    ) : preferredSize ? (
+                      <span className="demo-pill">
+                        IN STOCK · {preferredSize}
+                      </span>
+                    ) : activeCard.discoverySource === "live_discovery" ? (
+                      <span className="demo-pill">LIVE FIND · US</span>
+                    ) : null}
                     {activeCard.lookLabel && (
                       <span className="photo-caption">{activeCard.lookLabel}</span>
                     )}
@@ -1282,23 +1396,65 @@ export default function DiscoveryApp({
             <section className="summary-view" aria-label="Deck status">
               <div className="summary-head">
                 <p className="section-num">
-                  {activeFilters ? "(STYLIST FILTER)" : "(EDIT COMPLETE)"}
+                  {activeFilters
+                    ? "(STYLIST FILTER)"
+                    : batchTotal === 0 && user
+                      ? "(NO VERIFIED MATCHES)"
+                      : "(EDIT COMPLETE)"}
                 </p>
                 <h2 className="summary-heading">
                   {activeFilters
                     ? "NO CATALOG MATCHES."
-                    : user
-                      ? "YOU SAW THE FULL EDIT."
-                      : `${guestLiked.length} ${guestLiked.length === 1 ? "PIECE" : "PIECES"} SAVED.`}
+                    : user && batchTotal === 0
+                      ? "NO VERIFIED MATCHES YET."
+                      : user
+                        ? `${savedCount} ${savedCount === 1 ? "PIECE" : "PIECES"} SAVED.`
+                        : `${guestLiked.length} ${guestLiked.length === 1 ? "PIECE" : "PIECES"} SAVED.`}
                 </h2>
                 <p className="summary-copy">
                   {activeFilters
-                    ? "No active catalog pieces matched that exact budget and filter. Clear the filter to return to Discover."
-                    : user
-                      ? `You have ${savedCount} saved ${savedCount === 1 ? "piece" : "pieces"}. Review your Saved edit or undo your last swipe.`
-                      : "Create a free account to persist your likes across sessions and personalize rankings."}
+                    ? "No active US-shipping pieces matched that exact budget and filter. Clear the filter or broaden colors below."
+                    : user && emptyReason
+                      ? emptyReason
+                      : user
+                        ? `Finished this ${batchTotal}-card edit. Review what you saved below or tap Show me more for a fresh verified batch.`
+                        : "Create a free account to persist your likes across sessions and personalize rankings."}
                 </p>
               </div>
+
+              {user && !activeFilters && savedItems.length > 0 && (
+                <ul className="saved-list" aria-label="Saved pieces">
+                  {savedItems.slice(0, 6).map((card) => (
+                    <li key={card.id} className="saved-item">
+                      <img
+                        className="saved-thumb"
+                        src={card.imageUrl}
+                        alt={card.name}
+                      />
+                      <div className="saved-meta">
+                        <div className="saved-top">
+                          <span className="saved-brand">{card.brand}</span>
+                          <span className="saved-price">
+                            {formatPrice(card.priceCents, card.currency)}
+                          </span>
+                        </div>
+                        <p className="saved-name">{card.name}</p>
+                        <a
+                          className="retailer-link"
+                          href={card.canonicalUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          <span>
+                            {formatRetailerHost(card.canonicalUrl, card.retailer)}
+                          </span>
+                          <span aria-hidden="true">↗</span>
+                        </a>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
 
               {!user && !activeFilters && guestLiked.length > 0 && (
                 <ul className="saved-list">
@@ -1334,11 +1490,9 @@ export default function DiscoveryApp({
                 </ul>
               )}
 
-              {(!activeFilters && user) || (activeFilters && deck.length === 0) ? (
+              {activeFilters && deck.length === 0 ? (
                 <div className="summary-empty">
-                  {activeFilters
-                    ? "TRY A BROADER BUDGET OR CLEAR THE STYLIST FILTER."
-                    : "ALL ACTIVE CATALOG ITEMS REVIEWED. CHECK SAVED OR IMPORT MORE CSV ITEMS."}
+                  TRY A BROADER BUDGET OR CLEAR THE STYLIST FILTER.
                 </div>
               ) : null}
 
@@ -1366,6 +1520,48 @@ export default function DiscoveryApp({
                         : ""} →
                     </button>
                   </>
+                ) : user && !activeFilters ? (
+                  <>
+                    {batchTotal === 0 ? (
+                      <Link href="/onboarding" className="forme-btn forme-btn--solid">
+                        ADJUST PROFILE →
+                      </Link>
+                    ) : (
+                      <button
+                        type="button"
+                        className="forme-btn forme-btn--solid"
+                        disabled={loadingMore}
+                        onClick={handleShowMore}
+                      >
+                        {loadingMore ? "SEARCHING STORES..." : "SHOW ME MORE →"}
+                      </button>
+                    )}
+                    {canUndo && batchTotal > 0 && (
+                      <button
+                        type="button"
+                        className="forme-btn forme-btn--outline"
+                        disabled={!canUndo || isBusy}
+                        onClick={handleUndo}
+                      >
+                        UNDO
+                      </button>
+                    )}
+                    {savedCount > 0 && (
+                      <Link href="/saved" className="forme-btn forme-btn--outline">
+                        SAVED ({savedCount})
+                      </Link>
+                    )}
+                    {batchTotal === 0 && (
+                      <button
+                        type="button"
+                        className="forme-btn forme-btn--outline"
+                        disabled={loadingMore}
+                        onClick={handleShowMore}
+                      >
+                        {loadingMore ? "SEARCHING..." : "TRY MORE STORES"}
+                      </button>
+                    )}
+                  </>
                 ) : (
                   <>
                     <button
@@ -1384,10 +1580,6 @@ export default function DiscoveryApp({
                       >
                         CLEAR FILTER →
                       </button>
-                    ) : user ? (
-                      <Link href="/saved" className="forme-btn forme-btn--solid">
-                        OPEN SAVED ({savedCount}) →
-                      </Link>
                     ) : (
                       <button
                         type="button"

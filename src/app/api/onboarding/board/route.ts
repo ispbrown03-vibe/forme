@@ -28,6 +28,8 @@ const ActionSchema = z.discriminatedUnion("action", [
     name: z.string().trim().min(1).max(80).optional(),
     styleLean: z.enum(["feminine", "masculine", "both", ""]).optional(),
     favoredBrands: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
+    preferredSize: z.string().trim().max(20).optional(),
+    maxBudgetCents: z.number().int().min(100).max(5000000).nullable().optional(),
     instagramLinks: z.array(z.string().trim().max(240)).max(5).optional(),
     pinterestUrl: z.string().trim().max(300).optional(),
     summary: SummarySchema,
@@ -215,6 +217,14 @@ export async function POST(request: Request) {
             )
           ).slice(0, 30)
         : existing.favoredBrands;
+    const preferredSize =
+      parsed.data.preferredSize !== undefined
+        ? parsed.data.preferredSize.trim().toUpperCase()
+        : existing.preferredSize;
+    const maxBudgetCents =
+      parsed.data.maxBudgetCents !== undefined
+        ? parsed.data.maxBudgetCents
+        : existing.maxBudgetCents;
     const instagramLinks =
       parsed.data.instagramLinks !== undefined
         ? parsed.data.instagramLinks
@@ -246,6 +256,8 @@ export async function POST(request: Request) {
       Object.keys(boardTags).length > 0 ||
       Boolean(styleLean) ||
       favoredBrands.length > 0 ||
+      Boolean(preferredSize) ||
+      Boolean(maxBudgetCents) ||
       instagramLinks.length > 0 ||
       Boolean(pinterestUrl);
 
@@ -253,6 +265,8 @@ export async function POST(request: Request) {
       userId: user.id,
       styleLean,
       favoredBrands,
+      preferredSize,
+      maxBudgetCents,
       instagramLinks,
       pinterestUrl,
       boardTags,

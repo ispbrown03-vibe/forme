@@ -1,3 +1,4 @@
+import { matchesRequestedSize } from "./live-discovery";
 import type { Product, StylistFilters, SwipeDecision } from "./types";
 
 export interface RankedProduct extends Product {
@@ -166,6 +167,12 @@ export function matchesFilters(product: Product, filters?: StylistFilters | null
     return false;
   }
   if (
+    filters.requiredSize &&
+    !matchesRequestedSize(product.availableSizes, filters.requiredSize)
+  ) {
+    return false;
+  }
+  if (
     filters.category &&
     product.category.toLowerCase() !== filters.category.toLowerCase()
   ) {
@@ -213,8 +220,22 @@ export function rankUnseenProducts(params: {
   boardTags: Record<string, number>;
   filters?: StylistFilters | null;
   includeSwipedForSearch?: boolean;
+  maxBudgetCents?: number | null;
+  requiredSize?: string;
+  excludeIds?: Set<string>;
+  limit?: number;
 }): RankedProduct[] {
-  const { products, swipes, boardTags, filters, includeSwipedForSearch = false } = params;
+  const {
+    products,
+    swipes,
+    boardTags,
+    filters,
+    includeSwipedForSearch = false,
+    maxBudgetCents,
+    requiredSize,
+    excludeIds,
+    limit,
+  } = params;
 
   const productsById = new Map<string, Product>();
   const orderIndex = new Map<string, number>();
@@ -229,6 +250,13 @@ export function rankUnseenProducts(params: {
   const eligible = products.filter((p) => {
     if (!p.active || !p.shipsToUs) return false;
     if (!includeSwipedForSearch && seenIds.has(p.id)) return false;
+    if (excludeIds?.has(p.id)) return false;
+    if (typeof maxBudgetCents === "number" && maxBudgetCents > 0 && p.priceCents > maxBudgetCents) {
+      return false;
+    }
+    if (requiredSize && !matchesRequestedSize(p.availableSizes, requiredSize)) {
+      return false;
+    }
     return matchesFilters(p, filters);
   });
 
@@ -321,5 +349,5 @@ export function rankUnseenProducts(params: {
     result.push(picked);
   }
 
-  return result;
+  return typeof limit === "number" && limit > 0 ? result.slice(0, limit) : result;
 }

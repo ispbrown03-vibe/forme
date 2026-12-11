@@ -1,12 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { buildDiscoverDeck } from "@/lib/discover-deck";
 import { LOOP01_FIXTURE_PRODUCTS } from "@/lib/fixtures";
-import { rankUnseenProducts } from "@/lib/ranking";
-import {
-  getTasteProfile,
-  listProducts,
-  listUserSwipes,
-} from "@/lib/store";
 
 export async function GET(request: Request) {
   const user = await getCurrentUser();
@@ -20,38 +15,81 @@ export async function GET(request: Request) {
       deck: LOOP01_FIXTURE_PRODUCTS,
       totalCatalog: LOOP01_FIXTURE_PRODUCTS.length,
       savedCount: 0,
+      savedItems: [],
       lastDecisionId: null,
       boardStatus: "none",
       boardSummary: { style: [], color: [], category: [], silhouette: [] },
+      preferredSize: "",
+      maxBudgetCents: null,
+      emptyReason: null,
+      discoveryMeta: {
+        liveSearchRan: false,
+        storesQueried: [],
+        newProductsVerified: 0,
+        catalogItemsVerified: 0,
+      },
     });
   }
 
-  const [{ products, mode }, swipes, taste] = await Promise.all([
-    listProducts({ activeOnly: true }),
-    listUserSwipes(user.id),
-    getTasteProfile(user.id),
-  ]);
+  const excludeParam = url.searchParams.get("exclude") || "";
+  const excludeIds = excludeParam
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const batchOffset = Math.max(0, Number(url.searchParams.get("batch") || "0") || 0);
+  const allowLiveSearch = url.searchParams.get("live") !== "0";
+  const forceLiveSearch = url.searchParams.get("more") === "1";
 
-  const ranked = rankUnseenProducts({
-    products,
-    swipes,
-    boardTags: taste.boardTags,
+  const result = await buildDiscoverDeck({
+    userId: user.id,
+    excludeIds,
+    batchOffset,
+    allowLiveSearch,
+    forceLiveSearch,
   });
-
-  const savedCount = swipes.filter((s) => s.decision === "like").length;
-  const lastDecision = swipes.length > 0 ? swipes[swipes.length - 1] : null;
 
   return NextResponse.json({
     authenticated: true,
-    user,
-    mode,
-    deck: ranked,
-    totalCatalog: products.length,
-    swipedCount: swipes.length,
-    savedCount,
-    lastDecisionId: lastDecision?.id ?? null,
-    lastDecisionAction: lastDecision?.decision ?? null,
-    boardStatus: taste.boardStatus,
-    boardSummary: taste.boardSummary,
+    ...result,
+  });
+}
+
+/**
+ * POST /api/discover — used by "Show me more" to fetch the next finite batch
+ * (up to 10 verified items), excluding all previously shown items and using
+ * recent swipes to guide live discovery.
+ */
+export async function POST(request: Request) {
+  const user = await getCurrentUser();
+  if (!user) {
+    return NextResponse.json({ error: "Sign in required." }, { status: 401 });
+  }
+
+  const body = (await request.json().catch(() => ({}))) as {
+    excludeIds?: unknown;
+    batchOffset?: unknown;
+    forceLiveSearch?: unknown;
+  };
+
+  const excludeIds = Array.isArray(body.excludeIds)
+    ? body.excludeIds.map(String).filter(Boolean).slice(0, 500)
+    : [];
+  const batchOffset =
+    typeof body.batchOffset === "number" && Number.isFinite(body.batchOffset)
+      ? Math.max(0, Math.floor(body.batchOffset))
+      : 1;
+  const forceLiveSearch = body.forceLiveSearch !== false;
+
+  const result = await buildDiscoverDeck({
+    userId: user.id,
+    excludeIds,
+    batchOffset,
+    allowLiveSearch: true,
+    forceLiveSearch,
+  });
+
+  return NextResponse.json({
+    authenticated: true,
+    ...result,
   });
 }

@@ -1,8 +1,7 @@
 import DiscoveryApp from "@/components/DiscoveryApp";
 import { getCurrentUser } from "@/lib/auth";
+import { buildDiscoverDeck } from "@/lib/discover-deck";
 import { LOOP01_FIXTURE_PRODUCTS } from "@/lib/fixtures";
-import { rankUnseenProducts } from "@/lib/ranking";
-import { getTasteProfile, listProducts, listUserSwipes } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
@@ -23,39 +22,38 @@ export default async function DiscoverPage({
           initialMode="fixtures"
           initialTotalCatalog={LOOP01_FIXTURE_PRODUCTS.length}
           initialSavedCount={0}
+          initialSavedItems={[]}
           initialLastDecisionId={null}
           initialBoardStatus="none"
+          initialPreferredSize=""
+          initialMaxBudgetCents={null}
+          initialEmptyReason={null}
           openLookInitially={openLookInitially}
         />
       </div>
     );
   }
 
-  const [{ products, mode }, swipes, taste] = await Promise.all([
-    listProducts({ activeOnly: true }),
-    listUserSwipes(user.id),
-    getTasteProfile(user.id),
-  ]);
-
-  const ranked = rankUnseenProducts({
-    products,
-    swipes,
-    boardTags: taste.boardTags,
+  const result = await buildDiscoverDeck({
+    userId: user.id,
+    allowLiveSearch: true,
+    forceLiveSearch: false,
   });
-
-  const savedCount = swipes.filter((s) => s.decision === "like").length;
-  const lastDecision = swipes.length > 0 ? swipes[swipes.length - 1] : null;
 
   return (
     <div className="viewport-shell">
       <DiscoveryApp
         initialUser={user}
-        initialDeck={ranked}
-        initialMode={mode}
-        initialTotalCatalog={products.length}
-        initialSavedCount={savedCount}
-        initialLastDecisionId={lastDecision?.id ?? null}
-        initialBoardStatus={taste.boardStatus}
+        initialDeck={result.deck}
+        initialMode={result.mode}
+        initialTotalCatalog={result.totalCatalog}
+        initialSavedCount={result.savedCount}
+        initialSavedItems={result.savedItems}
+        initialLastDecisionId={result.lastDecisionId}
+        initialBoardStatus={result.boardStatus}
+        initialPreferredSize={result.preferredSize}
+        initialMaxBudgetCents={result.maxBudgetCents}
+        initialEmptyReason={result.emptyReason}
         openLookInitially={openLookInitially}
       />
     </div>

@@ -19,6 +19,9 @@ export interface Product {
   priceCheckedAt: string;
   isDemo: boolean;
   lookLabel?: string;
+  availableSizes?: string[];
+  sizeVerifiedAt?: string;
+  discoverySource?: "catalog" | "live_discovery";
 }
 
 export interface SwipeDecision {
@@ -44,6 +47,8 @@ export interface TasteProfile {
   userId: string;
   styleLean: StyleLean;
   favoredBrands: string[];
+  preferredSize: string;
+  maxBudgetCents: number | null;
   instagramLinks: string[];
   pinterestUrl: string;
   boardTags: Record<string, number>; // normalized tag -> 0..2
@@ -66,6 +71,7 @@ export interface StylistFilters {
   colors?: string[];
   maxPriceCents?: number;
   minPriceCents?: number;
+  requiredSize?: string;
   currency?: string;
   tags?: string[];
   broadened?: boolean;

@@ -60,6 +60,9 @@ export async function POST(request: Request) {
       products,
       swipes,
       boardTags: taste.boardTags,
+      maxBudgetCents: taste.maxBudgetCents,
+      requiredSize: taste.preferredSize || undefined,
+      limit: 10,
     });
 
     const savedCount = swipes.filter((s) => s.decision === "like").length;

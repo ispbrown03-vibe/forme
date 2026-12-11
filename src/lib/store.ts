@@ -119,6 +119,14 @@ function mapProductRow(row: Record<string, unknown>): Product {
     priceCheckedAt: String(row.price_checked_at).slice(0, 10),
     isDemo: Boolean(row.is_demo),
     lookLabel: row.look_label ? String(row.look_label) : undefined,
+    availableSizes: Array.isArray(row.available_sizes)
+      ? row.available_sizes.map(String)
+      : undefined,
+    sizeVerifiedAt: row.size_verified_at
+      ? new Date(String(row.size_verified_at)).toISOString()
+      : undefined,
+    discoverySource:
+      row.discovery_source === "live_discovery" ? "live_discovery" : "catalog",
   };
 }
 
@@ -528,6 +536,160 @@ export async function upsertCatalogProductsTransactionally(
   };
 }
 
+/**
+ * Upserts live-discovered & verified US-shipping products into Neon (or local store),
+ * preserving existing IDs on conflict so saved/swipe references never break.
+ */
+export async function upsertDiscoveredProducts(
+  items: Product[]
+): Promise<Product[]> {
+  if (items.length === 0) return [];
+  const nowIso = new Date().toISOString();
+  const today = nowIso.slice(0, 10);
+
+  if (isNeonConfigured()) {
+    const pool = getPgPool();
+    const saved: Product[] = [];
+    for (const item of items) {
+      const res = await pool.query(
+        `INSERT INTO products (
+           id, retailer, retailer_item_key, canonical_url, brand, name, image_url,
+           price_cents, currency, category, color, tags, active,
+           ships_to_us, shipping_verified_at, price_checked_at, is_demo, look_label,
+           available_sizes, size_verified_at, discovery_source
+         ) VALUES (
+           $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,
+           $14,$15,$16,$17,$18,$19::text[],$20,$21
+         )
+         ON CONFLICT (retailer, retailer_item_key) DO UPDATE SET
+           canonical_url = EXCLUDED.canonical_url,
+           brand = EXCLUDED.brand,
+           name = EXCLUDED.name,
+           image_url = EXCLUDED.image_url,
+           price_cents = EXCLUDED.price_cents,
+           currency = EXCLUDED.currency,
+           category = EXCLUDED.category,
+           color = EXCLUDED.color,
+           tags = EXCLUDED.tags,
+           active = EXCLUDED.active,
+           ships_to_us = EXCLUDED.ships_to_us,
+           shipping_verified_at = EXCLUDED.shipping_verified_at,
+           price_checked_at = EXCLUDED.price_checked_at,
+           available_sizes = EXCLUDED.available_sizes,
+           size_verified_at = EXCLUDED.size_verified_at,
+           discovery_source = CASE
+             WHEN products.discovery_source = 'catalog' THEN 'catalog'
+             ELSE EXCLUDED.discovery_source
+           END,
+           updated_at = NOW()
+         RETURNING *`,
+        [
+          item.id,
+          item.retailer,
+          item.retailerItemKey,
+          item.canonicalUrl,
+          item.brand,
+          item.name,
+          item.imageUrl,
+          item.priceCents,
+          item.currency,
+          item.category,
+          item.color,
+          JSON.stringify(item.tags),
+          item.active,
+          item.shipsToUs,
+          item.shippingVerifiedAt ?? today,
+          item.priceCheckedAt ?? today,
+          false,
+          item.lookLabel ?? null,
+          item.availableSizes ?? [],
+          item.sizeVerifiedAt ?? nowIso,
+          item.discoverySource ?? "live_discovery",
+        ]
+      );
+      if (res.rows[0]) {
+        saved.push(mapProductRow(res.rows[0]));
+      }
+    }
+    return saved;
+  }
+
+  const db = readLocalDb();
+  const nextProducts = [...db.products];
+  const saved: Product[] = [];
+  for (const item of items) {
+    const idx = nextProducts.findIndex(
+      (p) =>
+        p.retailer.toLowerCase() === item.retailer.toLowerCase() &&
+        p.retailerItemKey === item.retailerItemKey
+    );
+    if (idx >= 0) {
+      const merged: Product = {
+        ...nextProducts[idx],
+        ...item,
+        id: nextProducts[idx].id,
+        discoverySource:
+          nextProducts[idx].discoverySource === "catalog"
+            ? "catalog"
+            : item.discoverySource ?? "live_discovery",
+      };
+      nextProducts[idx] = merged;
+      saved.push(merged);
+    } else {
+      nextProducts.push(item);
+      saved.push(item);
+    }
+  }
+  db.products = nextProducts;
+  writeLocalDb(db);
+  return saved;
+}
+
+export async function updateProductVerification(
+  updates: Array<{
+    id: string;
+    priceCents?: number;
+    availableSizes: string[];
+    sizeVerifiedAt: string;
+    active?: boolean;
+  }>
+): Promise<void> {
+  if (updates.length === 0) return;
+
+  if (isNeonConfigured()) {
+    const pool = getPgPool();
+    for (const u of updates) {
+      await pool.query(
+        `UPDATE products
+         SET available_sizes = $2::text[],
+             size_verified_at = $3,
+             price_cents = COALESCE($4, price_cents),
+             price_checked_at = CURRENT_DATE,
+             active = COALESCE($5, active),
+             updated_at = NOW()
+         WHERE id = $1`,
+        [u.id, u.availableSizes, u.sizeVerifiedAt, u.priceCents ?? null, u.active ?? null]
+      );
+    }
+    return;
+  }
+
+  const db = readLocalDb();
+  const byId = new Map(updates.map((u) => [u.id, u]));
+  db.products = db.products.map((p) => {
+    const u = byId.get(p.id);
+    if (!u) return p;
+    return {
+      ...p,
+      availableSizes: u.availableSizes,
+      sizeVerifiedAt: u.sizeVerifiedAt,
+      priceCents: u.priceCents ?? p.priceCents,
+      active: u.active ?? p.active,
+    };
+  });
+  writeLocalDb(db);
+}
+
 // ---------------------------------------------------------------------------
 // Swipe Decisions & Saved
 // ---------------------------------------------------------------------------
@@ -770,7 +932,7 @@ export async function getTasteProfile(userId: string): Promise<TasteProfile> {
   if (isNeonConfigured()) {
     const pool = getPgPool();
     const res = await pool.query(
-      `SELECT user_id, style_lean, favored_brands, instagram_links, pinterest_url, board_tags, board_summary, board_status, updated_at
+      `SELECT user_id, style_lean, favored_brands, preferred_size, max_budget_cents, instagram_links, pinterest_url, board_tags, board_summary, board_status, updated_at
        FROM taste_profiles WHERE user_id = $1`,
       [userId]
     );
@@ -782,6 +944,9 @@ export async function getTasteProfile(userId: string): Promise<TasteProfile> {
         favoredBrands: Array.isArray(r.favored_brands)
           ? r.favored_brands.map(String)
           : [],
+        preferredSize: String(r.preferred_size || ""),
+        maxBudgetCents:
+          typeof r.max_budget_cents === "number" ? r.max_budget_cents : null,
         instagramLinks: Array.isArray(r.instagram_links)
           ? r.instagram_links.map(String)
           : [],
@@ -796,6 +961,8 @@ export async function getTasteProfile(userId: string): Promise<TasteProfile> {
       userId,
       styleLean: "",
       favoredBrands: [],
+      preferredSize: "",
+      maxBudgetCents: null,
       instagramLinks: [],
       pinterestUrl: "",
       boardTags: {},
@@ -814,6 +981,11 @@ export async function getTasteProfile(userId: string): Promise<TasteProfile> {
         favoredBrands: Array.isArray(existing.favoredBrands)
           ? existing.favoredBrands
           : [],
+        preferredSize: existing.preferredSize ?? "",
+        maxBudgetCents:
+          typeof existing.maxBudgetCents === "number"
+            ? existing.maxBudgetCents
+            : null,
         instagramLinks: Array.isArray(existing.instagramLinks)
           ? existing.instagramLinks
           : [],
@@ -823,6 +995,8 @@ export async function getTasteProfile(userId: string): Promise<TasteProfile> {
         userId,
         styleLean: "",
         favoredBrands: [],
+        preferredSize: "",
+        maxBudgetCents: null,
         instagramLinks: [],
         pinterestUrl: "",
         boardTags: {},
@@ -837,6 +1011,11 @@ export async function saveTasteProfile(profile: TasteProfile): Promise<TasteProf
     ...profile,
     styleLean: profile.styleLean ?? "",
     favoredBrands: profile.favoredBrands ?? [],
+    preferredSize: (profile.preferredSize ?? "").trim(),
+    maxBudgetCents:
+      typeof profile.maxBudgetCents === "number" && profile.maxBudgetCents > 0
+        ? Math.round(profile.maxBudgetCents)
+        : null,
     instagramLinks: profile.instagramLinks ?? [],
     pinterestUrl: profile.pinterestUrl ?? "",
     updatedAt: new Date().toISOString(),
@@ -845,11 +1024,13 @@ export async function saveTasteProfile(profile: TasteProfile): Promise<TasteProf
   if (isNeonConfigured()) {
     const pool = getPgPool();
     await pool.query(
-      `INSERT INTO taste_profiles (user_id, style_lean, favored_brands, instagram_links, pinterest_url, board_tags, board_summary, board_status, updated_at)
-       VALUES ($1, $2, $3::jsonb, $4::jsonb, $5, $6::jsonb, $7::jsonb, $8, $9)
+      `INSERT INTO taste_profiles (user_id, style_lean, favored_brands, preferred_size, max_budget_cents, instagram_links, pinterest_url, board_tags, board_summary, board_status, updated_at)
+       VALUES ($1, $2, $3::jsonb, $4, $5, $6::jsonb, $7, $8::jsonb, $9::jsonb, $10, $11)
        ON CONFLICT (user_id) DO UPDATE SET
          style_lean = EXCLUDED.style_lean,
          favored_brands = EXCLUDED.favored_brands,
+         preferred_size = EXCLUDED.preferred_size,
+         max_budget_cents = EXCLUDED.max_budget_cents,
          instagram_links = EXCLUDED.instagram_links,
          pinterest_url = EXCLUDED.pinterest_url,
          board_tags = EXCLUDED.board_tags,
@@ -860,6 +1041,8 @@ export async function saveTasteProfile(profile: TasteProfile): Promise<TasteProf
         updated.userId,
         updated.styleLean,
         JSON.stringify(updated.favoredBrands),
+        updated.preferredSize,
+        updated.maxBudgetCents,
         JSON.stringify(updated.instagramLinks),
         updated.pinterestUrl,
         JSON.stringify(updated.boardTags),

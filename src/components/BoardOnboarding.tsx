@@ -76,6 +76,15 @@ const LEAN_OPTIONS: Array<{ value: StyleLean; label: string }> = [
   { value: "both", label: "BOTH / FLUID" },
 ];
 
+const SIZE_OPTIONS = ["XXS", "XS", "S", "M", "L", "XL", "XXL", "0", "2", "4", "6", "8", "10", "12"];
+
+const BUDGET_PRESETS: Array<{ label: string; cents: number }> = [
+  { label: "UNDER $100", cents: 10000 },
+  { label: "UNDER $150", cents: 15000 },
+  { label: "UNDER $250", cents: 25000 },
+  { label: "UNDER $400", cents: 40000 },
+];
+
 export default function BoardOnboarding({
   initialName,
   initialProfile,
@@ -91,6 +100,14 @@ export default function BoardOnboarding({
   );
   const [favoredBrands, setFavoredBrands] = useState<string[]>(
     initialProfile.favoredBrands || []
+  );
+  const [preferredSize, setPreferredSize] = useState<string>(
+    initialProfile.preferredSize || ""
+  );
+  const [budgetDollars, setBudgetDollars] = useState<string>(
+    initialProfile.maxBudgetCents
+      ? String(Math.round(initialProfile.maxBudgetCents / 100))
+      : ""
   );
   const [brandSearch, setBrandSearch] = useState("");
   const [customBrandInput, setCustomBrandInput] = useState("");
@@ -308,6 +325,12 @@ export default function BoardOnboarding({
       .filter(Boolean)
       .slice(0, 5);
 
+    const parsedBudgetNum = Number(budgetDollars.replace(/[^0-9.]/g, ""));
+    const maxBudgetCents =
+      budgetDollars.trim() && Number.isFinite(parsedBudgetNum) && parsedBudgetNum >= 1
+        ? Math.round(parsedBudgetNum * 100)
+        : null;
+
     try {
       const res = await fetch("/api/onboarding/board", {
         method: "POST",
@@ -317,6 +340,8 @@ export default function BoardOnboarding({
           name: name.trim() || undefined,
           styleLean,
           favoredBrands,
+          preferredSize: preferredSize.trim(),
+          maxBudgetCents,
           instagramLinks: parsedInstagram,
           pinterestUrl: pinterestUrl.trim(),
           summary,
@@ -607,6 +632,87 @@ export default function BoardOnboarding({
                     );
                   })}
                 </div>
+              </div>
+
+              <div className="field-group">
+                <span className="field-label">
+                  Size (Optional{preferredSize ? ` · ${preferredSize}` : " · Any"})
+                </span>
+                <p className="field-hint">
+                  When set, Discover only shows items verified in stock in your size. Leave unselected to skip.
+                </p>
+                <div className="tag-list" role="group" aria-label="Preferred clothing size">
+                  {SIZE_OPTIONS.map((sz) => {
+                    const active = preferredSize.toUpperCase() === sz;
+                    return (
+                      <button
+                        key={sz}
+                        type="button"
+                        className={`tag-chip ${active ? "is-selected" : ""}`}
+                        aria-pressed={active}
+                        onClick={() => setPreferredSize(active ? "" : sz)}
+                      >
+                        {sz}
+                      </button>
+                    );
+                  })}
+                  {preferredSize && (
+                    <button
+                      type="button"
+                      className="filter-clear-btn"
+                      onClick={() => setPreferredSize("")}
+                    >
+                      SKIP SIZE
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="field-group">
+                <label className="field-label" htmlFor="onboarding-budget">
+                  Max Budget USD (Optional{budgetDollars ? ` · $${budgetDollars}` : " · No cap"})
+                </label>
+                <p className="field-hint">
+                  Strict price cap per item. Tap a preset, enter any dollar amount, or leave blank to skip.
+                </p>
+                <div className="tag-list" role="group" aria-label="Budget presets">
+                  {BUDGET_PRESETS.map((b) => {
+                    const dollars = String(b.cents / 100);
+                    const active = budgetDollars === dollars;
+                    return (
+                      <button
+                        key={b.label}
+                        type="button"
+                        className={`tag-chip ${active ? "is-selected" : ""}`}
+                        aria-pressed={active}
+                        onClick={() => setBudgetDollars(active ? "" : dollars)}
+                      >
+                        {b.label}
+                      </button>
+                    );
+                  })}
+                  {budgetDollars && (
+                    <button
+                      type="button"
+                      className="filter-clear-btn"
+                      onClick={() => setBudgetDollars("")}
+                    >
+                      NO CAP
+                    </button>
+                  )}
+                </div>
+                <input
+                  id="onboarding-budget"
+                  type="number"
+                  min={1}
+                  max={50000}
+                  step={1}
+                  inputMode="numeric"
+                  className="forme-input"
+                  placeholder="Custom max price in USD (e.g. 180)"
+                  value={budgetDollars}
+                  onChange={(e) => setBudgetDollars(e.target.value)}
+                />
               </div>
             </div>
 

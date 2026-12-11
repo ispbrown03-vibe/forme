@@ -62,7 +62,12 @@ export async function POST(request: Request) {
       products,
       swipes,
       boardTags: taste.boardTags,
+      maxBudgetCents: taste.maxBudgetCents,
+      requiredSize: taste.preferredSize || undefined,
+      limit: 10,
     });
+
+    const undoneProduct = products.find((p) => p.id === result.undone.productId) ?? null;
 
     const savedCount = swipes.filter((s) => s.decision === "like").length;
     const latest = swipes.length > 0 ? swipes[swipes.length - 1] : null;
@@ -70,6 +75,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       ok: true,
       undone: result.undone,
+      undoneProduct,
       mode,
       savedCount,
       swipedCount: swipes.length,
