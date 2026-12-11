@@ -32,6 +32,8 @@ export interface DiscoverDeckResult {
   boardSummary: TasteProfile["boardSummary"];
   preferredSize: string;
   preferredSeason: SeasonOption;
+  preferredColors: string[];
+  preferFastDelivery: boolean;
   activeSeason: "winter" | "spring" | "summer" | "fall";
   maxBudgetCents: number | null;
   hasSubmittedFeedback: boolean;
@@ -88,6 +90,7 @@ export async function buildDiscoverDeck(params: {
   batchOffset?: number;
   allowLiveSearch?: boolean;
   forceLiveSearch?: boolean;
+  broadenColors?: boolean;
 }): Promise<DiscoverDeckResult> {
   const {
     userId,
@@ -95,6 +98,7 @@ export async function buildDiscoverDeck(params: {
     batchOffset = 0,
     allowLiveSearch = true,
     forceLiveSearch = false,
+    broadenColors = false,
   } = params;
 
   const excludeSet = new Set(excludeIds);
@@ -114,6 +118,8 @@ export async function buildDiscoverDeck(params: {
   let newProductsVerified = 0;
   let catalogItemsVerified = 0;
 
+  const activeColors = broadenColors ? [] : taste.boardSummary.color;
+
   // Check current eligible pool before running any live network requests
   const preRanked = rankUnseenProducts({
     products: workingProducts,
@@ -123,6 +129,8 @@ export async function buildDiscoverDeck(params: {
     maxBudgetCents: taste.maxBudgetCents,
     requiredSize: taste.preferredSize || undefined,
     preferredStyles: taste.boardSummary.style,
+    preferredColors: activeColors,
+    preferFastDelivery: Boolean(taste.preferFastDelivery),
     activeSeason,
     excludeIds: excludeSet,
     limit: FINITE_DECK_SIZE,
@@ -211,7 +219,7 @@ export async function buildDiscoverDeck(params: {
     }
   }
 
-  // Final deterministic ranking with strict budget, size (clothing only), season, no dresses by default, and <= 10 limit
+  // Final deterministic ranking with strict budget, size (clothing only), color, season, no dresses by default, and <= 10 limit
   const deck = rankUnseenProducts({
     products: workingProducts,
     swipes,
@@ -220,6 +228,8 @@ export async function buildDiscoverDeck(params: {
     maxBudgetCents: taste.maxBudgetCents,
     requiredSize: taste.preferredSize || undefined,
     preferredStyles: taste.boardSummary.style,
+    preferredColors: activeColors,
+    preferFastDelivery: Boolean(taste.preferFastDelivery),
     activeSeason,
     excludeIds: excludeSet,
     limit: FINITE_DECK_SIZE,
@@ -250,9 +260,11 @@ export async function buildDiscoverDeck(params: {
     boardSummary: taste.boardSummary,
     preferredSize: taste.preferredSize,
     preferredSeason: taste.preferredSeason,
+    preferredColors: taste.boardSummary.color,
+    preferFastDelivery: Boolean(taste.preferFastDelivery),
     activeSeason,
     maxBudgetCents: taste.maxBudgetCents,
-    hasSubmittedFeedback: Boolean(existingFeedback),
+    hasSubmittedFeedback: Boolean(existingFeedback || taste.feedbackDismissedAt),
     emptyReason,
     discoveryMeta: {
       liveSearchRan,

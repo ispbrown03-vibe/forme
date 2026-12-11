@@ -28,6 +28,8 @@ export default async function DiscoverPage({
           initialPreferredSize=""
           initialMaxBudgetCents={null}
           initialActiveSeason="winter"
+          initialPreferredColors={[]}
+          initialPreferFastDelivery={false}
           initialHasSubmittedFeedback={false}
           initialEmptyReason={null}
           openLookInitially={openLookInitially}
@@ -56,6 +58,8 @@ export default async function DiscoverPage({
         initialPreferredSize={result.preferredSize}
         initialMaxBudgetCents={result.maxBudgetCents}
         initialActiveSeason={result.activeSeason}
+        initialPreferredColors={result.preferredColors}
+        initialPreferFastDelivery={result.preferFastDelivery}
         initialHasSubmittedFeedback={result.hasSubmittedFeedback}
         initialEmptyReason={result.emptyReason}
         openLookInitially={openLookInitially}

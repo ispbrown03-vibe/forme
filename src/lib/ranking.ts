@@ -170,14 +170,59 @@ export function buildTagAffinities(
   return clamped;
 }
 
+const COLOR_FAMILIES: Record<string, string[]> = {
+  black: ["black", "onyx", "noir", "jet"],
+  espresso: ["espresso", "chocolate", "mocha", "cocoa", "dark brown", "brown"],
+  brown: ["brown", "espresso", "chocolate", "mocha", "cocoa", "chestnut"],
+  navy: ["navy", "midnight", "indigo", "ink-blue"],
+  "ink-blue": ["ink-blue", "navy", "indigo", "cobalt"],
+  white: ["white", "ivory", "ecru", "chalk"],
+  cream: ["cream", "ivory", "ecru", "bone", "oatmeal"],
+  grey: ["grey", "gray", "heather", "slate", "graphite", "soot"],
+  charcoal: ["charcoal", "graphite", "soot", "dark grey", "slate"],
+  tan: ["tan", "camel", "khaki", "toffee", "sand", "beige"],
+  olive: ["olive", "moss", "khaki", "fatigue", "army"],
+  sage: ["sage", "eucalyptus", "mint"],
+  burgundy: ["burgundy", "bordeaux", "wine", "maroon", "oxblood", "plum"],
+  red: ["red", "cherry", "crimson", "scarlet", "carmine", "tomato"],
+  emerald: ["emerald", "forest", "pine", "kelly"],
+  plum: ["plum", "aubergine", "eggplant", "burgundy"],
+  pink: ["pink", "blush", "rose", "berry", "magenta"],
+  yellow: ["yellow", "mustard", "butter", "gold"],
+  cobalt: ["cobalt", "royal", "azure", "bright blue"],
+  lavender: ["lavender", "lilac", "periwinkle"],
+};
+
 function matchesColorWord(product: Product, requestedColor: string): boolean {
   const c = requestedColor.trim().toLowerCase();
   if (!c) return true;
-  if (product.color.toLowerCase() === c) return true;
+  const family = COLOR_FAMILIES[c] || [c];
+  const prodColor = product.color.trim().toLowerCase();
+  if (family.includes(prodColor)) return true;
   const tagSet = new Set(product.tags.map((t) => t.trim().toLowerCase()));
-  if (tagSet.has(c)) return true;
+  if (family.some((f) => tagSet.has(f))) return true;
   const paddedName = ` ${product.name.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
-  return paddedName.includes(` ${c.replace(/-/g, " ")} `);
+  return family.some((f) => paddedName.includes(` ${f.replace(/-/g, " ")} `));
+}
+
+/**
+ * Excludes standalone summer tanks/shorts/strapless/camisoles in Fall & Winter,
+ * while allowing sleeveless pieces clearly suited to fall layering (sweater vest, knit vest, vest).
+ */
+function isExcludedForSeason(
+  product: Product,
+  season: "winter" | "spring" | "summer" | "fall" | undefined
+): boolean {
+  if (season !== "fall" && season !== "winter") return false;
+  const text = ` ${product.name} ${product.tags.join(" ")} `.toLowerCase();
+  const isSummerItem = /\b(tank|camisole|cami|strapless|halter|tube top|shorts|skort|bikini|swimsuit|sundress)\b/.test(
+    text
+  );
+  if (!isSummerItem) return false;
+  const isFallLayering = /\b(sweater vest|knit vest|wool vest|cashmere vest|quilted vest|puffer vest|vest)\b/.test(
+    text
+  );
+  return !isFallLayering;
 }
 
 export function matchesFilters(product: Product, filters?: StylistFilters | null): boolean {
@@ -312,6 +357,8 @@ export function rankUnseenProducts(params: {
   maxBudgetCents?: number | null;
   requiredSize?: string;
   preferredStyles?: string[];
+  preferredColors?: string[];
+  preferFastDelivery?: boolean;
   activeSeason?: "winter" | "spring" | "summer" | "fall";
   excludeIds?: Set<string>;
   limit?: number;
@@ -326,6 +373,8 @@ export function rankUnseenProducts(params: {
     maxBudgetCents,
     requiredSize,
     preferredStyles = [],
+    preferredColors = [],
+    preferFastDelivery = false,
     activeSeason,
     excludeIds,
     limit,
@@ -358,6 +407,15 @@ export function rankUnseenProducts(params: {
     // Keep dresses out of the default Discover deck; include when explicitly searched
     if (!includeDresses && p.category.toLowerCase() === "dresses") {
       return false;
+    }
+    // Exclude standalone summer tanks/shorts in Fall & Winter on default Discover
+    if (!filters && isExcludedForSeason(p, activeSeason)) {
+      return false;
+    }
+    // Strict color enforcement on default Discover when the shopper selected colors
+    if (!filters && preferredColors.length > 0) {
+      const anyColorMatch = preferredColors.some((c) => matchesColorWord(p, c));
+      if (!anyColorMatch) return false;
     }
     if (typeof maxBudgetCents === "number" && maxBudgetCents > 0 && p.priceCents > maxBudgetCents) {
       return false;
@@ -436,8 +494,16 @@ export function rankUnseenProducts(params: {
     const brandAff = affinities[`brand:${product.brand.trim().toLowerCase()}`] ?? 0;
     const modestBrandBoost = Math.max(-0.2, Math.min(0.2, brandAff * 0.1));
 
+    // Verified 7-day delivery boost ONLY when retailer provides a verified arrival estimate <= 7 days
+    const deliveryBoost =
+      preferFastDelivery &&
+      typeof product.deliveryEstimateDays === "number" &&
+      product.deliveryEstimateDays <= 7
+        ? 0.4
+        : 0;
+
     const finalScore = Number(
-      (baseMean + styleBonus + seasonBonus + customTitleBonus + modestBrandBoost).toFixed(6)
+      (baseMean + styleBonus + seasonBonus + customTitleBonus + modestBrandBoost + deliveryBoost).toFixed(6)
     );
     return { ...product, score: finalScore };
   });

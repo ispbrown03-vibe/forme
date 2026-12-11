@@ -22,6 +22,7 @@ export interface Product {
   availableSizes?: string[];
   sizeVerifiedAt?: string;
   discoverySource?: "catalog" | "live_discovery";
+  deliveryEstimateDays?: number | null;
 }
 
 export interface SwipeDecision {
@@ -51,6 +52,9 @@ export interface TasteProfile {
   preferredSize: string;
   preferredSeason: SeasonOption;
   maxBudgetCents: number | null;
+  preferFastDelivery?: boolean;
+  deliveryZip?: string;
+  feedbackDismissedAt?: string | null;
   instagramLinks: string[];
   pinterestUrl: string;
   boardTags: Record<string, number>; // normalized tag -> 0..2

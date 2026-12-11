@@ -451,6 +451,7 @@ interface ShopifyProductJs {
     option3?: string | null;
     available?: boolean;
     price?: number;
+    featured_image?: { src?: string } | null;
   }>;
 }
 
@@ -529,9 +530,13 @@ const COLOR_KEYWORDS: Array<[string, string]> = [
   ["gray", "grey"],
   ["black", "black"],
   ["onyx", "black"],
-  ["espresso", "brown"],
-  ["chocolate", "brown"],
-  ["mocha", "brown"],
+  ["noir", "black"],
+  ["jet", "black"],
+  ["espresso", "espresso"],
+  ["chocolate", "espresso"],
+  ["mocha", "espresso"],
+  ["cocoa", "espresso"],
+  ["dark brown", "espresso"],
   ["brown", "brown"],
   ["camel", "tan"],
   ["tan", "tan"],
@@ -580,11 +585,12 @@ function detectCategory(title: string, productType: string): string {
   if (/\b(pant|trouser|chino|wide leg|legging|short)\b/.test(combined)) return "pants";
   if (/\b(sweater|knit|cardigan|cashmere|pullover|turtleneck|hoodie|crewneck)\b/.test(combined))
     return "knitwear";
-  if (/\b(belt)\b/.test(combined)) return "belts";
-  if (/\b(scarf|beanie|hat|cap|gloves|headband|hair clip)\b/.test(combined)) return "accessories";
   if (/\b(boot|shoe|loafer|heel|sandal|sneaker|flat|mule)\b/.test(combined)) return "shoes";
   if (/\b(top|shirt|blouse|tee|t-shirt|tank|camisole|bodysuit|polo)\b/.test(combined))
     return "tops";
+  if (/\b(belt)\b/.test(combined)) return "belts";
+  if (/\b(scarf|beanie|baseball cap|bucket hat|sun hat|fedora|beret|gloves|headband|hair clip)\b/.test(combined))
+    return "accessories";
   return "tops";
 }
 
@@ -639,12 +645,13 @@ async function verifyImageReachable(imageUrl: string): Promise<boolean> {
 }
 
 /**
- * Verifies a single Shopify product URL via `/products/<handle>.js` and checks
- * that its image URL is reachable before returning a verified Product record.
+ * Verifies a single Shopify product URL via `/products/<handle>.js` and aligns
+ * photo, listed USD price, and in-stock size availability to the SAME color variant.
  */
 export async function verifyShopifyProductHandle(
   store: LiveStoreConfig,
-  handle: string
+  handle: string,
+  preferredColors: string[] = []
 ): Promise<Product | null> {
   const cleanHandle = handle.replace(/^\/+|\/+$/g, "").split("?")[0];
   if (!cleanHandle) return null;
@@ -653,8 +660,63 @@ export async function verifyShopifyProductHandle(
   const data = await fetchJsonWithTimeout<ShopifyProductJs>(jsUrl);
   if (!data || !data.title || data.available === false) return null;
 
-  // Use the actual in-stock variant price (handles variants with size-specific pricing)
-  const availableVariantPrices = (Array.isArray(data.variants) ? data.variants : [])
+  const variants = Array.isArray(data.variants) ? data.variants : [];
+  const options = Array.isArray(data.options) ? data.options : [];
+  let colorOptionIdx = -1;
+  for (let i = 0; i < options.length; i += 1) {
+    const opt = options[i];
+    const name = typeof opt === "string" ? opt : opt?.name || "";
+    if (/colou?r|shade|print/i.test(name)) {
+      colorOptionIdx = i;
+      break;
+    }
+  }
+
+  // If product has multiple color variants, pick one consistent color variant
+  // (preferring any in-stock color matching preferredColors) so photo, price, and sizes agree.
+  let scopedVariants = variants;
+  let chosenColorLabel = "";
+  if (colorOptionIdx >= 0 && variants.length > 0) {
+    const getColorVal = (v: (typeof variants)[number]) => {
+      const slots = [v.option1, v.option2, v.option3];
+      return (slots[colorOptionIdx] || "").trim();
+    };
+    const byColor = new Map<string, typeof variants>();
+    for (const v of variants) {
+      const cVal = getColorVal(v);
+      if (!cVal) continue;
+      if (!byColor.has(cVal)) byColor.set(cVal, []);
+      byColor.get(cVal)!.push(v);
+    }
+    if (byColor.size > 0) {
+      const prefSet = new Set(preferredColors.map((c) => c.toLowerCase()));
+      let selectedColorKey = "";
+      if (prefSet.size > 0) {
+        for (const [cVal, list] of byColor.entries()) {
+          if (!list.some((v) => v.available === true)) continue;
+          const det = detectColor(cVal);
+          if (prefSet.has(det) || prefSet.has(cVal.toLowerCase())) {
+            selectedColorKey = cVal;
+            break;
+          }
+        }
+      }
+      if (!selectedColorKey) {
+        for (const [cVal, list] of byColor.entries()) {
+          if (list.some((v) => v.available === true)) {
+            selectedColorKey = cVal;
+            break;
+          }
+        }
+      }
+      if (selectedColorKey && byColor.has(selectedColorKey)) {
+        scopedVariants = byColor.get(selectedColorKey)!;
+        chosenColorLabel = selectedColorKey;
+      }
+    }
+  }
+
+  const availableVariantPrices = scopedVariants
     .filter((v) => v.available === true && typeof v.price === "number" && v.price > 0)
     .map((v) => Math.round(v.price as number));
   const priceCents =
@@ -665,7 +727,9 @@ export async function verifyShopifyProductHandle(
         : 0;
   if (priceCents <= 0) return null;
 
+  const variantImg = scopedVariants.find((v) => v.featured_image?.src)?.featured_image?.src;
   const imageUrl =
+    normalizeImageUrl(variantImg) ||
     normalizeImageUrl(data.featured_image) ||
     normalizeImageUrl(Array.isArray(data.images) ? data.images[0] : "");
   if (!imageUrl) return null;
@@ -673,9 +737,12 @@ export async function verifyShopifyProductHandle(
   const imgOk = await verifyImageReachable(imageUrl);
   if (!imgOk) return null;
 
-  const availableSizes = extractAvailableSizesFromShopifyJs(data);
+  const availableSizes = extractAvailableSizesFromShopifyJs({
+    ...data,
+    variants: scopedVariants,
+  });
   const category = detectCategory(data.title, data.type || "");
-  const color = detectColor(`${data.title} ${data.type || ""}`);
+  const color = detectColor(`${chosenColorLabel} ${data.title} ${data.type || ""}`);
 
   const rawTags = Array.isArray(data.tags)
     ? data.tags
@@ -881,8 +948,11 @@ function buildSearchQueries(
   const queries: string[] = [];
   const primaryCat = categories[batchOffset % categories.length].replace(/s$/, "");
 
-  // Query 1: seasonal / style clothing query
-  if (styles.length > 0) {
+  // Query 1: color + seasonal clothing query (respects explicit selected colors & season)
+  if (colors.length > 0) {
+    const color = colors[batchOffset % colors.length];
+    queries.push(`${color} ${primaryCat}`);
+  } else if (styles.length > 0) {
     const styleWord = styles[batchOffset % styles.length];
     const queryMap: Record<string, string> = {
       vintage: "floral",
@@ -896,14 +966,20 @@ function buildSearchQueries(
     };
     const mapped = queryMap[styleWord.toLowerCase()] || styleWord;
     queries.push(`${mapped} ${primaryCat}`);
-  } else if (colors.length > 0) {
-    queries.push(`${colors[batchOffset % colors.length]} ${primaryCat}`);
   } else {
     queries.push(primaryCat);
   }
 
-  // Query 2: accessory query so bags, jewelry, belts, and sunglasses mix in naturally
-  queries.push(accessoryQueries[batchOffset % accessoryQueries.length]);
+  // Query 2: second selected color + fall piece, or accessory query matching selected color
+  if (colors.length > 1) {
+    const secondColor = colors[(batchOffset + 1) % colors.length];
+    const secondCat = categories[(batchOffset + 1) % categories.length].replace(/s$/, "");
+    queries.push(`${secondColor} ${secondCat}`);
+  } else if (colors.length === 1) {
+    queries.push(`${colors[0]} ${accessoryQueries[batchOffset % accessoryQueries.length]}`);
+  } else {
+    queries.push(accessoryQueries[batchOffset % accessoryQueries.length]);
+  }
 
   if (isExtendedSizeRequest(taste.preferredSize)) {
     return Array.from(new Set(["curve top", "pant", ...queries])).slice(0, 2);
@@ -993,7 +1069,7 @@ export async function runLiveProductDiscovery(params: {
 
   const verified = await Promise.all(
     candidateHandles.slice(0, 18).map(({ store, handle }) =>
-      verifyShopifyProductHandle(store, handle)
+      verifyShopifyProductHandle(store, handle, params.taste.boardSummary.color)
     )
   );
 

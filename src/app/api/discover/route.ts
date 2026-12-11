@@ -39,6 +39,7 @@ export async function GET(request: Request) {
   const batchOffset = Math.max(0, Number(url.searchParams.get("batch") || "0") || 0);
   const allowLiveSearch = url.searchParams.get("live") !== "0";
   const forceLiveSearch = url.searchParams.get("more") === "1";
+  const broadenColors = url.searchParams.get("broadenColors") === "1";
 
   const result = await buildDiscoverDeck({
     userId: user.id,
@@ -46,6 +47,7 @@ export async function GET(request: Request) {
     batchOffset,
     allowLiveSearch,
     forceLiveSearch,
+    broadenColors,
   });
 
   return NextResponse.json({
@@ -69,6 +71,7 @@ export async function POST(request: Request) {
     excludeIds?: unknown;
     batchOffset?: unknown;
     forceLiveSearch?: unknown;
+    broadenColors?: unknown;
   };
 
   const excludeIds = Array.isArray(body.excludeIds)
@@ -79,6 +82,7 @@ export async function POST(request: Request) {
       ? Math.max(0, Math.floor(body.batchOffset))
       : 1;
   const forceLiveSearch = body.forceLiveSearch !== false;
+  const broadenColors = body.broadenColors === true;
 
   const result = await buildDiscoverDeck({
     userId: user.id,
@@ -86,6 +90,7 @@ export async function POST(request: Request) {
     batchOffset,
     allowLiveSearch: true,
     forceLiveSearch,
+    broadenColors,
   });
 
   return NextResponse.json({

@@ -140,6 +140,10 @@ function mapProductRow(row: Record<string, unknown>): Product {
       : undefined,
     discoverySource:
       row.discovery_source === "live_discovery" ? "live_discovery" : "catalog",
+    deliveryEstimateDays:
+      typeof row.delivery_estimate_days === "number"
+        ? row.delivery_estimate_days
+        : null,
   };
 }
 
@@ -983,7 +987,7 @@ export async function getTasteProfile(userId: string): Promise<TasteProfile> {
   if (isNeonConfigured()) {
     const pool = getPgPool();
     const res = await pool.query(
-      `SELECT user_id, style_lean, favored_brands, preferred_size, preferred_season, max_budget_cents, instagram_links, pinterest_url, board_tags, board_summary, board_status, updated_at
+      `SELECT user_id, style_lean, favored_brands, preferred_size, preferred_season, max_budget_cents, prefer_fast_delivery, delivery_zip, feedback_dismissed_at, instagram_links, pinterest_url, board_tags, board_summary, board_status, updated_at
        FROM taste_profiles WHERE user_id = $1`,
       [userId]
     );
@@ -999,6 +1003,11 @@ export async function getTasteProfile(userId: string): Promise<TasteProfile> {
         preferredSeason: (r.preferred_season as SeasonOption) || "",
         maxBudgetCents:
           typeof r.max_budget_cents === "number" ? r.max_budget_cents : null,
+        preferFastDelivery: Boolean(r.prefer_fast_delivery),
+        deliveryZip: String(r.delivery_zip || ""),
+        feedbackDismissedAt: r.feedback_dismissed_at
+          ? new Date(r.feedback_dismissed_at).toISOString()
+          : null,
         instagramLinks: Array.isArray(r.instagram_links)
           ? r.instagram_links.map(String)
           : [],
@@ -1016,6 +1025,9 @@ export async function getTasteProfile(userId: string): Promise<TasteProfile> {
       preferredSize: "",
       preferredSeason: "",
       maxBudgetCents: null,
+      preferFastDelivery: false,
+      deliveryZip: "",
+      feedbackDismissedAt: null,
       instagramLinks: [],
       pinterestUrl: "",
       boardTags: {},
@@ -1040,6 +1052,9 @@ export async function getTasteProfile(userId: string): Promise<TasteProfile> {
           typeof existing.maxBudgetCents === "number"
             ? existing.maxBudgetCents
             : null,
+        preferFastDelivery: Boolean(existing.preferFastDelivery),
+        deliveryZip: existing.deliveryZip ?? "",
+        feedbackDismissedAt: existing.feedbackDismissedAt ?? null,
         instagramLinks: Array.isArray(existing.instagramLinks)
           ? existing.instagramLinks
           : [],
@@ -1052,6 +1067,9 @@ export async function getTasteProfile(userId: string): Promise<TasteProfile> {
         preferredSize: "",
         preferredSeason: "",
         maxBudgetCents: null,
+        preferFastDelivery: false,
+        deliveryZip: "",
+        feedbackDismissedAt: null,
         instagramLinks: [],
         pinterestUrl: "",
         boardTags: {},
@@ -1072,6 +1090,9 @@ export async function saveTasteProfile(profile: TasteProfile): Promise<TasteProf
       typeof profile.maxBudgetCents === "number" && profile.maxBudgetCents > 0
         ? Math.round(profile.maxBudgetCents)
         : null,
+    preferFastDelivery: Boolean(profile.preferFastDelivery),
+    deliveryZip: (profile.deliveryZip ?? "").trim().slice(0, 10),
+    feedbackDismissedAt: profile.feedbackDismissedAt ?? null,
     instagramLinks: profile.instagramLinks ?? [],
     pinterestUrl: profile.pinterestUrl ?? "",
     updatedAt: new Date().toISOString(),
@@ -1080,14 +1101,17 @@ export async function saveTasteProfile(profile: TasteProfile): Promise<TasteProf
   if (isNeonConfigured()) {
     const pool = getPgPool();
     await pool.query(
-      `INSERT INTO taste_profiles (user_id, style_lean, favored_brands, preferred_size, preferred_season, max_budget_cents, instagram_links, pinterest_url, board_tags, board_summary, board_status, updated_at)
-       VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7::jsonb, $8, $9::jsonb, $10::jsonb, $11, $12)
+      `INSERT INTO taste_profiles (user_id, style_lean, favored_brands, preferred_size, preferred_season, max_budget_cents, prefer_fast_delivery, delivery_zip, feedback_dismissed_at, instagram_links, pinterest_url, board_tags, board_summary, board_status, updated_at)
+       VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12::jsonb, $13::jsonb, $14, $15)
        ON CONFLICT (user_id) DO UPDATE SET
          style_lean = EXCLUDED.style_lean,
          favored_brands = EXCLUDED.favored_brands,
          preferred_size = EXCLUDED.preferred_size,
          preferred_season = EXCLUDED.preferred_season,
          max_budget_cents = EXCLUDED.max_budget_cents,
+         prefer_fast_delivery = EXCLUDED.prefer_fast_delivery,
+         delivery_zip = EXCLUDED.delivery_zip,
+         feedback_dismissed_at = COALESCE(EXCLUDED.feedback_dismissed_at, taste_profiles.feedback_dismissed_at),
          instagram_links = EXCLUDED.instagram_links,
          pinterest_url = EXCLUDED.pinterest_url,
          board_tags = EXCLUDED.board_tags,
@@ -1101,6 +1125,9 @@ export async function saveTasteProfile(profile: TasteProfile): Promise<TasteProf
         updated.preferredSize,
         updated.preferredSeason,
         updated.maxBudgetCents,
+        updated.preferFastDelivery,
+        updated.deliveryZip,
+        updated.feedbackDismissedAt,
         JSON.stringify(updated.instagramLinks),
         updated.pinterestUrl,
         JSON.stringify(updated.boardTags),
@@ -1248,6 +1275,12 @@ export async function saveBetaFeedback(params: {
       ]
     );
     const r = res.rows[0];
+    await pool.query(
+      `INSERT INTO taste_profiles (user_id, feedback_dismissed_at, updated_at)
+       VALUES ($1, $2, $2)
+       ON CONFLICT (user_id) DO UPDATE SET feedback_dismissed_at = EXCLUDED.feedback_dismissed_at`,
+      [params.userId, nowIso]
+    );
     return {
       userId: String(r.user_id),
       wouldBuy: r.would_buy as BetaFeedback["wouldBuy"],
@@ -1272,8 +1305,30 @@ export async function saveBetaFeedback(params: {
     updatedAt: nowIso,
   };
   db.betaFeedback[params.userId] = saved;
+  if (db.tasteProfiles[params.userId]) {
+    db.tasteProfiles[params.userId].feedbackDismissedAt = nowIso;
+  }
   writeLocalDb(db);
   return saved;
+}
+
+export async function dismissBetaFeedback(userId: string): Promise<void> {
+  const nowIso = new Date().toISOString();
+  if (isNeonConfigured()) {
+    const pool = getPgPool();
+    await pool.query(
+      `INSERT INTO taste_profiles (user_id, feedback_dismissed_at, updated_at)
+       VALUES ($1, $2, $2)
+       ON CONFLICT (user_id) DO UPDATE SET feedback_dismissed_at = EXCLUDED.feedback_dismissed_at`,
+      [userId, nowIso]
+    );
+    return;
+  }
+  const db = readLocalDb();
+  if (db.tasteProfiles[userId]) {
+    db.tasteProfiles[userId].feedbackDismissedAt = nowIso;
+    writeLocalDb(db);
+  }
 }
 
 const RETURNING_ACTION_EVENTS = new Set([

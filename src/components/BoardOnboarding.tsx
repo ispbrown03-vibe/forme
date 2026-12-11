@@ -136,6 +136,12 @@ export default function BoardOnboarding({
   const [preferredSeason, setPreferredSeason] = useState<SeasonOption>(
     initialProfile.preferredSeason || ""
   );
+  const [preferFastDelivery, setPreferFastDelivery] = useState<boolean>(
+    Boolean(initialProfile.preferFastDelivery)
+  );
+  const [deliveryZip, setDeliveryZip] = useState<string>(
+    initialProfile.deliveryZip || ""
+  );
   const [budgetDollars, setBudgetDollars] = useState<string>(
     initialProfile.maxBudgetCents
       ? String(Math.round(initialProfile.maxBudgetCents / 100))
@@ -381,6 +387,8 @@ export default function BoardOnboarding({
           preferredSize: preferredSize.trim(),
           preferredSeason,
           maxBudgetCents,
+          preferFastDelivery,
+          deliveryZip: preferFastDelivery ? deliveryZip.trim() : "",
           instagramLinks: parsedInstagram,
           pinterestUrl: pinterestUrl.trim(),
           summary,
@@ -797,6 +805,35 @@ export default function BoardOnboarding({
                     );
                   })}
                 </div>
+              </div>
+
+              <div className="field-group">
+                <span className="field-label">Delivery Speed (Optional)</span>
+                <p className="field-hint">
+                  Boosts items with a verified arrival estimate within 7 days when available from the retailer.
+                </p>
+                <div className="tag-list">
+                  <button
+                    type="button"
+                    className={`tag-chip ${preferFastDelivery ? "is-selected" : ""}`}
+                    aria-pressed={preferFastDelivery}
+                    onClick={() => setPreferFastDelivery((prev) => !prev)}
+                  >
+                    {preferFastDelivery ? "✓ " : ""}PREFER DELIVERY WITHIN 7 DAYS
+                  </button>
+                </div>
+                {preferFastDelivery && (
+                  <input
+                    id="onboarding-zip"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={10}
+                    className="forme-input"
+                    placeholder="Optional US ZIP code (used only to check delivery)"
+                    value={deliveryZip}
+                    onChange={(e) => setDeliveryZip(e.target.value)}
+                  />
+                )}
               </div>
             </div>
 

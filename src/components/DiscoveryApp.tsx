@@ -42,6 +42,8 @@ interface DiscoveryAppProps {
   initialPreferredSize?: string;
   initialMaxBudgetCents?: number | null;
   initialActiveSeason?: "winter" | "spring" | "summer" | "fall";
+  initialPreferredColors?: string[];
+  initialPreferFastDelivery?: boolean;
   initialHasSubmittedFeedback?: boolean;
   initialEmptyReason?: string | null;
   openLookInitially?: boolean;
@@ -105,6 +107,8 @@ export default function DiscoveryApp({
   initialPreferredSize = "",
   initialMaxBudgetCents = null,
   initialActiveSeason = "winter",
+  initialPreferredColors = [],
+  initialPreferFastDelivery = false,
   initialHasSubmittedFeedback = false,
   initialEmptyReason = null,
   openLookInitially = false,
@@ -124,10 +128,14 @@ export default function DiscoveryApp({
     initialMaxBudgetCents
   );
   const [activeSeason] = useState<string>(initialActiveSeason);
+  const [preferredColors] = useState<string[]>(initialPreferredColors);
+  const [preferFastDelivery] = useState<boolean>(initialPreferFastDelivery);
+  const [colorsBroadened, setColorsBroadened] = useState<boolean>(false);
   const [feedbackSubmitted, setFeedbackSubmitted] = useState<boolean>(
     initialHasSubmittedFeedback
   );
   const [feedbackSkipped, setFeedbackSkipped] = useState<boolean>(false);
+  const [reviewAutoOpen, setReviewAutoOpen] = useState<boolean>(false);
   const [fbWouldBuy, setFbWouldBuy] = useState<"yes" | "maybe" | "no" | "">("");
   const [fbStyleDetection, setFbStyleDetection] = useState<
     "not_well" | "somewhat_well" | "very_well" | ""
@@ -135,7 +143,9 @@ export default function DiscoveryApp({
   const [fbWouldRecommend, setFbWouldRecommend] = useState<"yes" | "maybe" | "no" | "">("");
   const [fbComments, setFbComments] = useState<string>("");
   const [fbSaving, setFbSaving] = useState<boolean>(false);
+  const [fbSkipping, setFbSkipping] = useState<boolean>(false);
   const [fbError, setFbError] = useState<string | null>(null);
+  const [fbThankYou, setFbThankYou] = useState<boolean>(false);
   const [emptyReason, setEmptyReason] = useState<string | null>(initialEmptyReason);
   const [mode, setMode] = useState<"live-catalog" | "fixtures">(initialMode);
   const [totalCatalog, setTotalCatalog] = useState<number>(initialTotalCatalog);
@@ -148,7 +158,7 @@ export default function DiscoveryApp({
   useEffect(() => {
     if (!user) return;
     const sessionKey = `forme:discover-session:${user.id}`;
-    const profileSig = `${initialPreferredSize}|${initialMaxBudgetCents ?? ""}|${initialBoardStatus}`;
+    const profileSig = `${initialPreferredSize}|${initialMaxBudgetCents ?? ""}|${initialActiveSeason}|${initialPreferredColors.join(",")}|${initialPreferFastDelivery ? "1" : "0"}|${initialBoardStatus}`;
 
     try {
       const raw = window.sessionStorage.getItem(sessionKey);
@@ -205,10 +215,18 @@ export default function DiscoveryApp({
     return () => {
       cancelled = true;
     };
-  }, [user, initialPreferredSize, initialMaxBudgetCents, initialBoardStatus]);
+  }, [
+    user,
+    initialPreferredSize,
+    initialMaxBudgetCents,
+    initialActiveSeason,
+    initialPreferredColors,
+    initialPreferFastDelivery,
+    initialBoardStatus,
+  ]);
 
-  const handleSubmitFeedback = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmitFeedback = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     if (!user || fbSaving) return;
     if (!fbWouldBuy || !fbStyleDetection || !fbWouldRecommend) {
       setFbError("Please choose an option for each of the 3 quick questions, or tap Skip.");
@@ -221,6 +239,7 @@ export default function DiscoveryApp({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          action: "submit",
           wouldBuy: fbWouldBuy,
           styleDetection: fbStyleDetection,
           wouldRecommend: fbWouldRecommend,
@@ -229,14 +248,41 @@ export default function DiscoveryApp({
       });
       const data = await res.json();
       if (!res.ok) {
-        setFbError(data.error || "Could not save feedback right now.");
+        setFbError(data.error || "Could not save feedback right now. Your answers are preserved—tap Retry.");
         return;
       }
       setFeedbackSubmitted(true);
+      setFbThankYou(true);
+      window.setTimeout(() => {
+        router.push("/saved");
+        router.refresh();
+      }, 650);
     } catch {
-      setFbError("Network error saving feedback. You can retry or tap Skip.");
+      setFbError("Network error saving feedback. Your answers are preserved—tap Retry.");
     } finally {
       setFbSaving(false);
+    }
+  };
+
+  const handleSkipFeedback = async () => {
+    if (!user || fbSkipping) return;
+    setFbSkipping(true);
+    setFbError(null);
+    try {
+      await fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "skip" }),
+      });
+    } catch {
+      // Proceed to Saved even if dismiss beacon hiccups
+    } finally {
+      setFeedbackSkipped(true);
+      setFeedbackSubmitted(true);
+      setReviewAutoOpen(false);
+      setFbSkipping(false);
+      router.push("/saved");
+      router.refresh();
     }
   };
 
@@ -290,7 +336,7 @@ export default function DiscoveryApp({
   useEffect(() => {
     if (!user || activeFilters || lookSession) return;
     const sessionKey = `forme:discover-session:${user.id}`;
-    const profileSig = `${preferredSize}|${maxBudgetCents ?? ""}|${initialBoardStatus}`;
+    const profileSig = `${preferredSize}|${maxBudgetCents ?? ""}|${activeSeason}|${preferredColors.join(",")}|${preferFastDelivery ? "1" : "0"}|${initialBoardStatus}`;
     try {
       window.sessionStorage.setItem(
         sessionKey,
@@ -615,7 +661,11 @@ export default function DiscoveryApp({
             );
           } else {
             // Finite deck: advance locally within the current batch (no live search per swipe)
-            setDeck((prev) => prev.filter((p) => p.id !== target.id));
+            const remaining = deck.filter((p) => p.id !== target.id);
+            setDeck(remaining);
+            if (remaining.length === 0 && !feedbackSubmitted && !feedbackSkipped) {
+              setReviewAutoOpen(true);
+            }
           }
           setExitDir(null);
           setDragDx(0);
@@ -722,57 +772,72 @@ export default function DiscoveryApp({
     }
   }, [canUndo, guestHistory, isBusy, lastDecisionId, lookSession, user]);
 
-  const handleShowMore = useCallback(async () => {
-    if (!user || loadingMore) return;
-    setLoadingMore(true);
-    setNotice(null);
-    setWriteError(null);
-    setStatusText("FINDING MORE MATCHES...");
-    try {
-      const nextOffset = batchOffset + 1;
-      const res = await fetch("/api/discover", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          excludeIds: shownIds,
-          batchOffset: nextOffset,
-          forceLiveSearch: true,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setNotice(data.error || "Could not load more verified matches right now.");
+  const handleShowMore = useCallback(
+    async (broaden = false) => {
+      if (!user || loadingMore) return;
+      setLoadingMore(true);
+      setNotice(null);
+      setWriteError(null);
+      setStatusText(broaden ? "BROADENING COLORS..." : "FINDING MORE MATCHES...");
+      try {
+        const nextOffset = batchOffset + 1;
+        const useBroaden = broaden || colorsBroadened;
+        const res = await fetch("/api/discover", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            excludeIds: shownIds,
+            batchOffset: nextOffset,
+            forceLiveSearch: true,
+            broadenColors: useBroaden,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setNotice(data.error || "Could not load more verified matches right now.");
+          setStatusText("SWIPE TO TEACH IT");
+          return;
+        }
+        if (broaden) setColorsBroadened(true);
+        const nextDeck: Product[] = Array.isArray(data.deck) ? data.deck : [];
+        setBatchOffset(nextOffset);
+        setDeck(nextDeck);
+        setBatchTotal(nextDeck.length);
+        setShownIds((prev) =>
+          Array.from(new Set([...prev, ...nextDeck.map((p) => p.id)]))
+        );
+        setTotalCatalog(data.totalCatalog ?? totalCatalog);
+        if (Array.isArray(data.savedItems)) {
+          setSavedItems(data.savedItems);
+        }
+        setPreferredSize(data.preferredSize ?? preferredSize);
+        setMaxBudgetCents(
+          data.maxBudgetCents !== undefined ? data.maxBudgetCents : maxBudgetCents
+        );
+        setEmptyReason(data.emptyReason ?? null);
+        setStatusText(
+          nextDeck.length > 0
+            ? `BATCH ${nextOffset + 1} · ${nextDeck.length} VERIFIED`
+            : "NO MORE MATCHES"
+        );
+      } catch {
+        setNotice("Network error while searching for more matches.");
         setStatusText("SWIPE TO TEACH IT");
-        return;
+      } finally {
+        setLoadingMore(false);
       }
-      const nextDeck: Product[] = Array.isArray(data.deck) ? data.deck : [];
-      setBatchOffset(nextOffset);
-      setDeck(nextDeck);
-      setBatchTotal(nextDeck.length);
-      setShownIds((prev) =>
-        Array.from(new Set([...prev, ...nextDeck.map((p) => p.id)]))
-      );
-      setTotalCatalog(data.totalCatalog ?? totalCatalog);
-      if (Array.isArray(data.savedItems)) {
-        setSavedItems(data.savedItems);
-      }
-      setPreferredSize(data.preferredSize ?? preferredSize);
-      setMaxBudgetCents(
-        data.maxBudgetCents !== undefined ? data.maxBudgetCents : maxBudgetCents
-      );
-      setEmptyReason(data.emptyReason ?? null);
-      setStatusText(
-        nextDeck.length > 0
-          ? `BATCH ${nextOffset + 1} · ${nextDeck.length} VERIFIED`
-          : "NO MORE MATCHES"
-      );
-    } catch {
-      setNotice("Network error while searching for more matches.");
-      setStatusText("SWIPE TO TEACH IT");
-    } finally {
-      setLoadingMore(false);
-    }
-  }, [batchOffset, loadingMore, maxBudgetCents, preferredSize, shownIds, totalCatalog, user]);
+    },
+    [
+      batchOffset,
+      colorsBroadened,
+      loadingMore,
+      maxBudgetCents,
+      preferredSize,
+      shownIds,
+      totalCatalog,
+      user,
+    ]
+  );
 
   const handleRestartGuest = () => {
     setGuestHistory([]);
@@ -1794,24 +1859,45 @@ export default function DiscoveryApp({
                   style={{ marginBottom: 12 }}
                 >
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                    <span className="section-num">QUICK BETA FEEDBACK (OPTIONAL)</span>
+                    <span className="section-num">
+                      {reviewAutoOpen ? "QUICK BETA REVIEW" : "QUICK BETA FEEDBACK (OPTIONAL)"}
+                    </span>
                     <button
                       type="button"
                       className="filter-clear-btn"
-                      onClick={() => setFeedbackSkipped(true)}
+                      disabled={fbSkipping}
+                      onClick={handleSkipFeedback}
                     >
-                      SKIP
+                      {fbSkipping ? "SKIPPING..." : "SKIP"}
                     </button>
                   </div>
 
                   {fbError && (
-                    <p style={{ fontSize: 11, color: "var(--forme-red-dark)", marginTop: 4 }} role="alert">
-                      {fbError}
-                    </p>
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 8,
+                        marginTop: 6,
+                      }}
+                      role="alert"
+                    >
+                      <p style={{ fontSize: 11, color: "var(--forme-red-dark)" }}>
+                        {fbError}
+                      </p>
+                      <button
+                        type="button"
+                        className="filter-clear-btn"
+                        onClick={() => handleSubmitFeedback()}
+                      >
+                        RETRY
+                      </button>
+                    </div>
                   )}
 
                   <div className="field-group" style={{ marginTop: 6 }}>
-                    <span className="field-label">Would you have bought any of the items?</span>
+                    <span className="field-label">Would you have bought any of these items?</span>
                     <div className="tag-list">
                       {(["yes", "maybe", "no"] as const).map((val) => (
                         <button
@@ -1892,17 +1978,18 @@ export default function DiscoveryApp({
                     <button
                       type="button"
                       className="forme-btn forme-btn--outline"
-                      onClick={() => setFeedbackSkipped(true)}
+                      disabled={fbSkipping}
+                      onClick={handleSkipFeedback}
                     >
-                      SKIP
+                      {fbSkipping ? "SKIPPING..." : "SKIP"}
                     </button>
                   </div>
                 </form>
               )}
 
-              {user && !activeFilters && feedbackSubmitted && (
+              {user && !activeFilters && fbThankYou && (
                 <div className="inline-notice" role="status" style={{ marginBottom: 10 }}>
-                  <span>✓ THANKS FOR YOUR BETA FEEDBACK.</span>
+                  <span>✓ THANKS FOR YOUR FEEDBACK — OPENING SAVED…</span>
                 </div>
               )}
 
@@ -1941,9 +2028,19 @@ export default function DiscoveryApp({
                         type="button"
                         className="forme-btn forme-btn--solid"
                         disabled={loadingMore}
-                        onClick={handleShowMore}
+                        onClick={() => handleShowMore(false)}
                       >
                         {loadingMore ? "SEARCHING STORES..." : "SHOW ME MORE →"}
+                      </button>
+                    )}
+                    {preferredColors.length > 0 && !colorsBroadened && (
+                      <button
+                        type="button"
+                        className="forme-btn forme-btn--outline"
+                        disabled={loadingMore}
+                        onClick={() => handleShowMore(true)}
+                      >
+                        BROADEN COLORS
                       </button>
                     )}
                     {canUndo && batchTotal > 0 && (
@@ -1966,7 +2063,7 @@ export default function DiscoveryApp({
                         type="button"
                         className="forme-btn forme-btn--outline"
                         disabled={loadingMore}
-                        onClick={handleShowMore}
+                        onClick={() => handleShowMore(false)}
                       >
                         {loadingMore ? "SEARCHING..." : "TRY MORE STORES"}
                       </button>

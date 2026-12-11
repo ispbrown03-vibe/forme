@@ -36,6 +36,8 @@ const ActionSchema = z.discriminatedUnion("action", [
     preferredSize: z.string().trim().max(20).optional(),
     preferredSeason: z.enum(["winter", "spring", "summer", "fall", ""]).optional(),
     maxBudgetCents: z.number().int().min(100).max(5000000).nullable().optional(),
+    preferFastDelivery: z.boolean().optional(),
+    deliveryZip: z.string().trim().max(10).optional(),
     instagramLinks: z.array(z.string().trim().max(240)).max(5).optional(),
     pinterestUrl: z.string().trim().max(300).optional(),
     summary: SummarySchema,
@@ -235,6 +237,14 @@ export async function POST(request: Request) {
       parsed.data.maxBudgetCents !== undefined
         ? parsed.data.maxBudgetCents
         : existing.maxBudgetCents;
+    const preferFastDelivery =
+      parsed.data.preferFastDelivery !== undefined
+        ? parsed.data.preferFastDelivery
+        : Boolean(existing.preferFastDelivery);
+    const deliveryZip =
+      parsed.data.deliveryZip !== undefined
+        ? parsed.data.deliveryZip.replace(/[^0-9-]/g, "").slice(0, 10)
+        : existing.deliveryZip || "";
     const instagramLinks =
       parsed.data.instagramLinks !== undefined
         ? parsed.data.instagramLinks
@@ -278,6 +288,9 @@ export async function POST(request: Request) {
       preferredSize,
       preferredSeason,
       maxBudgetCents,
+      preferFastDelivery,
+      deliveryZip,
+      feedbackDismissedAt: existing.feedbackDismissedAt ?? null,
       instagramLinks,
       pinterestUrl,
       boardTags,
