@@ -2,15 +2,26 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 
 export default function SignupPage() {
   const router = useRouter();
+  const [inviteCode, setInviteCode] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const fromUrl = params.get("invite") || params.get("code");
+      if (fromUrl) setInviteCode(fromUrl.trim());
+    } catch {
+      // Ignore
+    }
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -20,7 +31,7 @@ export default function SignupPage() {
       const res = await fetch("/api/auth/signup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, password }),
+        body: JSON.stringify({ inviteCode, name, email, password }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -58,14 +69,14 @@ export default function SignupPage() {
       <section className="swipe-window">
         <div className="window-bar">
           <span className="window-brand">
-            <span className="sq-dot" aria-hidden="true" /> SIGN UP
+            <span className="sq-dot" aria-hidden="true" /> SIGN UP · INVITE ONLY
           </span>
-          <span>SAVE LIKES &amp; TASTE</span>
+          <span>FRIENDS BETA</span>
         </div>
 
         <div className="window-body">
           <p className="summary-copy">
-            Create an account to save likes across sessions and teach FORME your eye.
+            FORME is currently an invite-only friends beta. Enter your invite code to create an account and teach FORME your eye.
           </p>
 
           {error && (
@@ -75,6 +86,22 @@ export default function SignupPage() {
           )}
 
           <form className="panel-form" onSubmit={handleSubmit}>
+            <div className="field-group">
+              <label className="field-label" htmlFor="signup-invite">
+                Invite Code
+              </label>
+              <input
+                id="signup-invite"
+                type="text"
+                required
+                autoCapitalize="characters"
+                autoComplete="off"
+                className="forme-input"
+                placeholder="Enter invite code"
+                value={inviteCode}
+                onChange={(e) => setInviteCode(e.target.value)}
+              />
+            </div>
             <div className="field-group">
               <label className="field-label" htmlFor="signup-name">
                 Name

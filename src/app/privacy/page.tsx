@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 export const metadata = {
-  title: "Privacy Notice — FORME/ Private Beta",
+  title: "Privacy Notice — FORME/ Invite-Only Private Beta",
 };
 
 export default function PrivacyPage() {
@@ -27,7 +27,7 @@ export default function PrivacyPage() {
 
         <div className="intro-strip">
           <div>
-            <p className="section-num">(PRIVACY) PRIVATE BETA</p>
+            <p className="section-num">(PRIVACY) INVITE-ONLY FRIENDS BETA</p>
             <h1 className="headline">WHAT FORME COLLECTS &amp; KEEPS.</h1>
           </div>
         </div>
@@ -44,24 +44,24 @@ export default function PrivacyPage() {
             <div className="optional-links-box">
               <span className="section-num">01 · ACCOUNT &amp; STYLE PROFILE (STORED IN NEON POSTGRES)</span>
               <p className="field-hint" style={{ marginTop: 4 }}>
-                When you create an account, FORME stores your name, email address, and a salted scrypt password hash in our Neon Postgres database, plus an HTTP-only session cookie so you stay signed in. Your optional Style Profile — style direction, favorite brands, size, max budget, style/color/category/silhouette tags, and any optional Pinterest or Instagram reference URLs you enter — is stored to personalize your Discover deck.
+                FORME is currently an invite-only private beta. When you create an account, FORME stores your name, email address, and a salted scrypt password hash in our Neon Postgres database, plus an HTTP-only session cookie so you stay signed in. Your optional Style Profile — style direction, favorite brands, size, season preference, max budget per item, optional 7-day delivery preference and ZIP code, style/color/category/silhouette tags, and any optional Pinterest or Instagram reference URLs you enter — is stored to personalize your Discover deck.
               </p>
             </div>
 
             <div className="optional-links-box">
-              <span className="section-num">02 · SWIPES &amp; SAVED ITEMS (STORED IN NEON POSTGRES)</span>
+              <span className="section-num">02 · SWIPES, SAVED ITEMS &amp; BETA FEEDBACK (STORED IN NEON POSTGRES)</span>
               <p className="field-hint" style={{ marginTop: 4 }}>
-                Your Like, Pass, Undo, and Remove-from-Saved actions are stored against your account ID in Neon so your Saved list carries across sessions and your swipes shape future recommendations.
+                Your Like, Pass, Undo, and Remove-from-Saved actions are stored against your account ID in Neon so your Saved list carries across sessions and your swipes shape future recommendations. If you submit the optional end-of-deck beta feedback form, your response (one per account) is stored in Neon for the FORME team to review.
               </p>
             </div>
 
             <div className="optional-links-box">
               <span className="section-num">03 · PHOTOS &amp; ASK THE STYLIST SENT TO GOOGLE GEMINI</span>
               <p className="field-hint" style={{ marginTop: 4 }}>
-                <strong>Uploaded inspiration photos:</strong> If you choose to upload photos during Style Profile setup, those images are sent securely over HTTPS to Google’s Gemini API (<code>gemini-3.5-flash-lite</code>) solely to extract style, color, category, and silhouette tags. FORME holds uploaded images in server memory only during that request and zeroes/discards them immediately afterward — photos are never stored in Neon, on disk, or in analytics.
+                <strong>Uploaded inspiration photos:</strong> If you choose to upload photos during Style Profile setup, those images are sent securely over HTTPS to Google’s Gemini API (configured to <code>gemini-3.5-flash-lite</code>, with <code>gemini-flash-latest</code> fallback) solely to extract style, color, category, and silhouette tags. FORME holds uploaded images in server memory only during that request and zeroes/discards them immediately afterward — photos are never stored in Neon, on disk, or in analytics.
               </p>
               <p className="field-hint" style={{ marginTop: 6 }}>
-                <strong>Ask the Stylist prompts:</strong> When you use Ask the Stylist, your search text is sent to Google’s Gemini API to parse structured shopping filters (such as category, colors, and price cap). FORME does not store your Stylist query text in analytics or the database.
+                <strong>Ask the Stylist prompts:</strong> When you use Ask the Stylist, your search text is sent to Google’s Gemini API (<code>gemini-3.5-flash-lite</code>) to parse structured shopping filters (such as category, colors, and price cap). FORME does not store your Stylist query text in analytics or the database. Requests sent to Google’s Gemini API are subject to Google’s Gemini API Terms of Service for the active API tier.
               </p>
             </div>
 
@@ -75,14 +75,14 @@ export default function PrivacyPage() {
             <div className="optional-links-box">
               <span className="section-num">05 · EXTERNAL RETAILERS &amp; LIVE PRODUCT VERIFICATION</span>
               <p className="field-hint" style={{ marginTop: 4 }}>
-                FORME queries public US-shipping retailer storefronts to verify live pricing, images, and size availability. When you click a product link, you leave FORME and visit the retailer’s site directly; FORME does not process payments or receive your order details.
+                FORME queries US-shipping retailer storefronts to verify live pricing, product photos, and size availability. When you click a product link, you leave FORME and visit the retailer’s site directly; FORME does not process payments or receive your order details.
               </p>
             </div>
 
             <div className="optional-links-box">
               <span className="section-num">06 · YOUR CHOICES, DELETION &amp; CONTACT</span>
               <p className="field-hint" style={{ marginTop: 4 }}>
-                Photos, size, budget, and social links are optional and editable anytime from your Style Profile. You can remove saved items anytime from Saved. To request account or data deletion during the private beta, email{" "}
+                Photos, size, season, budget, delivery ZIP, and social links are optional and editable anytime from your Style Profile. You can remove saved items anytime from Saved. To request account or data deletion during the private beta, email{" "}
                 <a href="mailto:isabella@ascendinnovation.io" className="retailer-link">
                   isabella@ascendinnovation.io
                 </a>
