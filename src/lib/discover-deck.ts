@@ -120,10 +120,15 @@ export async function buildDiscoverDeck(params: {
     (p) => p.discoverySource === "live_discovery" && isVerificationFresh(p.sizeVerifiedAt)
   ).length;
 
+  const strongStyleMatches = preRanked.filter((p) => p.score >= 0.45).length;
+
   const shouldRunLiveDiscovery =
     allowLiveSearch &&
     mode === "live-catalog" &&
-    (forceLiveSearch || preRanked.length < FINITE_DECK_SIZE || freshLiveEligible < 2);
+    (forceLiveSearch ||
+      preRanked.length < FINITE_DECK_SIZE ||
+      freshLiveEligible < 2 ||
+      strongStyleMatches < 6);
 
   if (shouldRunLiveDiscovery) {
     liveSearchRan = true;
