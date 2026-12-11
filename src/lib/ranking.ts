@@ -199,10 +199,13 @@ function matchesColorWord(product: Product, requestedColor: string): boolean {
   const family = COLOR_FAMILIES[c] || [c];
   const prodColor = product.color.trim().toLowerCase();
   if (family.includes(prodColor)) return true;
-  const tagSet = new Set(product.tags.map((t) => t.trim().toLowerCase()));
-  if (family.some((f) => tagSet.has(f))) return true;
-  const paddedName = ` ${product.name.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
-  return family.some((f) => paddedName.includes(` ${f.replace(/-/g, " ")} `));
+  // Only fall back to product name if product.color was 'neutral' / unspecified,
+  // never let store-level tags override the actual verified variant color.
+  if (prodColor === "neutral" || !prodColor) {
+    const paddedName = ` ${product.name.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
+    return family.some((f) => paddedName.includes(` ${f.replace(/-/g, " ")} `));
+  }
+  return false;
 }
 
 /**
