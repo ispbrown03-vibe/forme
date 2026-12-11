@@ -21,6 +21,16 @@ export interface LiveStoreConfig {
 export const LIVE_SHOPIFY_STORES: LiveStoreConfig[] = [
   // Size-inclusive & unfamiliar US-shipping stores outside the existing 11-store Neon catalog
   {
+    retailer: "Gorjana",
+    brand: "GORJANA",
+    baseUrl: "https://www.gorjana.com",
+    shipsToUs: true,
+    inSeededCatalog: false,
+    styleHints: ["minimalist", "romantic", "vintage", "boho", "everyday", "sleek", "jewelry", "accessories", "gold"],
+    priceTier: "accessible",
+    extendedSizes: true,
+  },
+  {
     retailer: "Universal Standard",
     brand: "UNIVERSAL STANDARD",
     baseUrl: "https://www.universalstandard.com",
@@ -394,6 +404,28 @@ export function matchesRequestedSize(
   return reqTokens.some((req) => normalized.has(req));
 }
 
+export function getCurrentSeason(now = new Date()): "winter" | "spring" | "summer" | "fall" {
+  const month = now.getMonth(); // 0=Jan..11=Dec
+  if (month === 11 || month <= 1) return "winter";
+  if (month >= 2 && month <= 4) return "spring";
+  if (month >= 5 && month <= 7) return "summer";
+  return "fall";
+}
+
+export const UNSIZED_ACCESSORY_CATEGORIES = new Set([
+  "bags",
+  "jewelry",
+  "belts",
+  "sunglasses",
+  "accessories",
+]);
+
+export function isUnsizedAccessory(product: { category?: string; name?: string }): boolean {
+  const cat = (product.category || "").trim().toLowerCase();
+  if (UNSIZED_ACCESSORY_CATEGORIES.has(cat)) return true;
+  return false;
+}
+
 function isExtendedSizeRequest(size: string): boolean {
   const tok = normalizeSizeToken(size);
   return ["14", "16", "18", "20", "22", "24", "XXL", "1X", "2X", "3X"].includes(tok);
@@ -535,16 +567,22 @@ function detectColor(text: string): string {
 
 function detectCategory(title: string, productType: string): string {
   const combined = ` ${title} ${productType} `.toLowerCase();
+  if (/\b(sunglass|eyewear|shades)\b/.test(combined)) return "sunglasses";
+  if (/\b(necklace|earring|bracelet|anklet|pendant|hoop|cuff|jewelry|jewellery|choker|locket)\b/.test(combined))
+    return "jewelry";
+  if (/\b(bag|tote|clutch|crossbody|purse|handbag|satchel|backpack|wallet|pouch)\b/.test(combined))
+    return "bags";
   if (/\b(dress|gown|jumpsuit|romper)\b/.test(combined)) return "dresses";
   if (/\b(skirt|skort)\b/.test(combined)) return "skirts";
-  if (/\b(coat|trench|overcoat|parka)\b/.test(combined)) return "coats";
+  if (/\b(coat|trench|overcoat|parka|puffer)\b/.test(combined)) return "coats";
   if (/\b(blazer|jacket|moto|bomber|vest)\b/.test(combined)) return "jackets";
   if (/\b(jean|denim)\b/.test(combined)) return "denim";
   if (/\b(pant|trouser|chino|wide leg|legging|short)\b/.test(combined)) return "pants";
   if (/\b(sweater|knit|cardigan|cashmere|pullover|turtleneck|hoodie|crewneck)\b/.test(combined))
     return "knitwear";
+  if (/\b(belt)\b/.test(combined)) return "belts";
+  if (/\b(scarf|beanie|hat|cap|gloves|headband|hair clip)\b/.test(combined)) return "accessories";
   if (/\b(boot|shoe|loafer|heel|sandal|sneaker|flat|mule)\b/.test(combined)) return "shoes";
-  if (/\b(bag|tote|clutch|crossbody|purse)\b/.test(combined)) return "bags";
   if (/\b(top|shirt|blouse|tee|t-shirt|tank|camisole|bodysuit|polo)\b/.test(combined))
     return "tops";
   return "tops";
@@ -615,7 +653,16 @@ export async function verifyShopifyProductHandle(
   const data = await fetchJsonWithTimeout<ShopifyProductJs>(jsUrl);
   if (!data || !data.title || data.available === false) return null;
 
-  const priceCents = typeof data.price === "number" ? Math.round(data.price) : 0;
+  // Use the actual in-stock variant price (handles variants with size-specific pricing)
+  const availableVariantPrices = (Array.isArray(data.variants) ? data.variants : [])
+    .filter((v) => v.available === true && typeof v.price === "number" && v.price > 0)
+    .map((v) => Math.round(v.price as number));
+  const priceCents =
+    availableVariantPrices.length > 0
+      ? Math.min(...availableVariantPrices)
+      : typeof data.price === "number"
+        ? Math.round(data.price)
+        : 0;
   if (priceCents <= 0) return null;
 
   const imageUrl =
@@ -780,6 +827,13 @@ function pickStoresForShopper(
   for (const s of favoriteStores) {
     if (!picked.some((p) => p.retailer === s.retailer)) picked.push(s);
   }
+  // Include at least one accessible accessory store (Gorjana / Cuyana) so accessories naturally appear
+  const accessoryStore = LIVE_SHOPIFY_STORES.find(
+    (s) => s.retailer === "Gorjana" || s.retailer === "Cuyana"
+  );
+  if (accessoryStore && !picked.some((p) => p.retailer === accessoryStore.retailer)) {
+    picked.push(accessoryStore);
+  }
   if (batchOffset === 0) {
     for (const s of discoveryPool.slice(0, 4)) {
       if (!picked.some((p) => p.retailer === s.retailer)) picked.push(s);
@@ -798,32 +852,41 @@ function pickStoresForShopper(
 }
 
 /**
- * Builds 2 style-aware search queries from the shopper's explicit style, color, category, and recent likes.
+ * Builds 2 seasonal + accessory-aware search queries from the shopper's style, season,
+ * and category preferences. Keeps dresses out of default Discover searches.
  */
 function buildSearchQueries(
   taste: TasteProfile,
   recentLikedTags: string[],
   batchOffset: number
 ): string[] {
-  const styles = taste.boardSummary.style;
+  const activeSeason = taste.preferredSeason || getCurrentSeason();
+  const seasonDefaults: Record<"winter" | "spring" | "summer" | "fall", string[]> = {
+    winter: ["sweater", "jacket", "coat", "knit", "pant"],
+    spring: ["cardigan", "blouse", "trench", "pant", "top"],
+    summer: ["tank", "linen", "short", "blouse", "top"],
+    fall: ["sweater", "blazer", "pant", "jacket", "knit"],
+  };
+  const accessoryQueries = ["bag", "necklace", "sunglasses", "belt", "earrings"];
+
+  // Keep dresses out of default Discover search queries
+  const nonDressCategories = taste.boardSummary.category.filter(
+    (c) => c.toLowerCase() !== "dresses"
+  );
   const categories =
-    taste.boardSummary.category.length > 0
-      ? taste.boardSummary.category
-      : ["dress", "top", "sweater", "pant", "jacket"];
+    nonDressCategories.length > 0 ? nonDressCategories : seasonDefaults[activeSeason];
+  const styles = taste.boardSummary.style;
   const colors = taste.boardSummary.color;
 
   const queries: string[] = [];
-  const catIdx = batchOffset % categories.length;
-  const primaryCat = categories[catIdx].replace(/s$/, "");
-  const secondaryCat =
-    categories[(catIdx + 1) % categories.length]?.replace(/s$/, "") || "top";
+  const primaryCat = categories[batchOffset % categories.length].replace(/s$/, "");
 
-  // Query 1: style-driven (e.g. "floral dress", "tailored blazer", "minimalist sweater")
+  // Query 1: seasonal / style clothing query
   if (styles.length > 0) {
     const styleWord = styles[batchOffset % styles.length];
     const queryMap: Record<string, string> = {
       vintage: "floral",
-      boho: "floral",
+      boho: "crochet",
       romantic: "lace",
       minimalist: "knit",
       tailored: "blazer",
@@ -839,21 +902,11 @@ function buildSearchQueries(
     queries.push(primaryCat);
   }
 
-  // Query 2: color + secondary category (or recent like)
-  if (colors.length > 0) {
-    const color = colors[batchOffset % colors.length];
-    queries.push(`${color} ${secondaryCat}`);
-  } else if (secondaryCat !== primaryCat) {
-    queries.push(secondaryCat);
-  } else if (recentLikedTags.length > 0) {
-    queries.push(recentLikedTags[0]);
-  } else {
-    queries.push("dress");
-  }
+  // Query 2: accessory query so bags, jewelry, belts, and sunglasses mix in naturally
+  queries.push(accessoryQueries[batchOffset % accessoryQueries.length]);
 
-  // If extended size 14..20 requested, prioritize curve / inclusive queries
   if (isExtendedSizeRequest(taste.preferredSize)) {
-    return Array.from(new Set(["curve dress", "dress", ...queries])).slice(0, 2);
+    return Array.from(new Set(["curve top", "pant", ...queries])).slice(0, 2);
   }
 
   return Array.from(new Set(queries)).slice(0, 2);

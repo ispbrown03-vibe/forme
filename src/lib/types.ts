@@ -42,18 +42,30 @@ export interface BoardTagSummary {
 }
 
 export type StyleLean = "feminine" | "masculine" | "both" | "";
+export type SeasonOption = "winter" | "spring" | "summer" | "fall" | "";
 
 export interface TasteProfile {
   userId: string;
   styleLean: StyleLean;
   favoredBrands: string[];
   preferredSize: string;
+  preferredSeason: SeasonOption;
   maxBudgetCents: number | null;
   instagramLinks: string[];
   pinterestUrl: string;
   boardTags: Record<string, number>; // normalized tag -> 0..2
   boardSummary: BoardTagSummary;
   boardStatus: "none" | "skipped" | "analyzed";
+  updatedAt: string;
+}
+
+export interface BetaFeedback {
+  userId: string;
+  wouldBuy: "yes" | "maybe" | "no";
+  styleDetection: "not_well" | "somewhat_well" | "very_well";
+  wouldRecommend: "yes" | "maybe" | "no";
+  comments: string;
+  createdAt: string;
   updatedAt: string;
 }
 

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import React, { useEffect, useRef, useState } from "react";
 import { TAG_VOCABULARY, normalizeTag } from "@/lib/fixtures";
-import type { BoardTagSummary, StyleLean, TasteProfile } from "@/lib/types";
+import type { BoardTagSummary, SeasonOption, StyleLean, TasteProfile } from "@/lib/types";
 
 interface BoardOnboardingProps {
   initialName: string;
@@ -104,7 +104,14 @@ const BUDGET_PRESETS: Array<{ label: string; cents: number }> = [
   { label: "UNDER $100", cents: 10000 },
   { label: "UNDER $150", cents: 15000 },
   { label: "UNDER $250", cents: 25000 },
-  { label: "UNDER $400", cents: 40000 },
+];
+
+const SEASON_OPTIONS: Array<{ value: SeasonOption; label: string }> = [
+  { value: "", label: "AUTO (CURRENT)" },
+  { value: "winter", label: "WINTER" },
+  { value: "spring", label: "SPRING" },
+  { value: "summer", label: "SUMMER" },
+  { value: "fall", label: "FALL" },
 ];
 
 export default function BoardOnboarding({
@@ -126,11 +133,20 @@ export default function BoardOnboarding({
   const [preferredSize, setPreferredSize] = useState<string>(
     initialProfile.preferredSize || ""
   );
+  const [preferredSeason, setPreferredSeason] = useState<SeasonOption>(
+    initialProfile.preferredSeason || ""
+  );
   const [budgetDollars, setBudgetDollars] = useState<string>(
     initialProfile.maxBudgetCents
       ? String(Math.round(initialProfile.maxBudgetCents / 100))
       : ""
   );
+  const [customBudgetMode, setCustomBudgetMode] = useState<boolean>(() => {
+    const d = initialProfile.maxBudgetCents
+      ? String(Math.round(initialProfile.maxBudgetCents / 100))
+      : "";
+    return Boolean(d) && !["100", "150", "250"].includes(d);
+  });
   const [brandSearch, setBrandSearch] = useState("");
   const [customBrandInput, setCustomBrandInput] = useState("");
 
@@ -363,6 +379,7 @@ export default function BoardOnboarding({
           styleLean,
           favoredBrands,
           preferredSize: preferredSize.trim(),
+          preferredSeason,
           maxBudgetCents,
           instagramLinks: parsedInstagram,
           pinterestUrl: pinterestUrl.trim(),
@@ -697,49 +714,89 @@ export default function BoardOnboarding({
 
               <div className="field-group">
                 <label className="field-label" htmlFor="onboarding-budget">
-                  Max Budget USD (Optional{budgetDollars ? ` · $${budgetDollars}` : " · No cap"})
+                  Max budget per item ({budgetDollars ? `Under $${budgetDollars}` : "No limit"})
                 </label>
                 <p className="field-hint">
-                  Strict price cap per item. Tap a preset, enter any dollar amount, or leave blank to skip.
+                  Enforced in Discover and Ask the Stylist. Higher prices only appear if you change this cap.
                 </p>
-                <div className="tag-list" role="group" aria-label="Budget presets">
+                <div className="tag-list" role="group" aria-label="Max budget per item">
                   {BUDGET_PRESETS.map((b) => {
                     const dollars = String(b.cents / 100);
-                    const active = budgetDollars === dollars;
+                    const active = !customBudgetMode && budgetDollars === dollars;
                     return (
                       <button
                         key={b.label}
                         type="button"
                         className={`tag-chip ${active ? "is-selected" : ""}`}
                         aria-pressed={active}
-                        onClick={() => setBudgetDollars(active ? "" : dollars)}
+                        onClick={() => {
+                          setCustomBudgetMode(false);
+                          setBudgetDollars(dollars);
+                        }}
                       >
                         {b.label}
                       </button>
                     );
                   })}
-                  {budgetDollars && (
-                    <button
-                      type="button"
-                      className="filter-clear-btn"
-                      onClick={() => setBudgetDollars("")}
-                    >
-                      NO CAP
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className={`tag-chip ${customBudgetMode ? "is-selected" : ""}`}
+                    aria-pressed={customBudgetMode}
+                    onClick={() => setCustomBudgetMode(true)}
+                  >
+                    CUSTOM
+                  </button>
+                  <button
+                    type="button"
+                    className={`tag-chip ${!customBudgetMode && !budgetDollars ? "is-selected" : ""}`}
+                    aria-pressed={!customBudgetMode && !budgetDollars}
+                    onClick={() => {
+                      setCustomBudgetMode(false);
+                      setBudgetDollars("");
+                    }}
+                  >
+                    NO LIMIT
+                  </button>
                 </div>
-                <input
-                  id="onboarding-budget"
-                  type="number"
-                  min={1}
-                  max={50000}
-                  step={1}
-                  inputMode="numeric"
-                  className="forme-input"
-                  placeholder="Custom max price in USD (e.g. 180)"
-                  value={budgetDollars}
-                  onChange={(e) => setBudgetDollars(e.target.value)}
-                />
+                {customBudgetMode && (
+                  <input
+                    id="onboarding-budget"
+                    type="number"
+                    min={1}
+                    max={50000}
+                    step={1}
+                    inputMode="numeric"
+                    className="forme-input"
+                    placeholder="Enter max price in USD (e.g. 180)"
+                    value={budgetDollars}
+                    onChange={(e) => setBudgetDollars(e.target.value)}
+                  />
+                )}
+              </div>
+
+              <div className="field-group">
+                <span className="field-label">
+                  Season ({preferredSeason ? preferredSeason.toUpperCase() : "Auto · Current Season"})
+                </span>
+                <p className="field-hint">
+                  Uses the current season by default, or pick another season if you’re shopping ahead or traveling.
+                </p>
+                <div className="tag-list" role="group" aria-label="Preferred season">
+                  {SEASON_OPTIONS.map((opt) => {
+                    const active = preferredSeason === opt.value;
+                    return (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        className={`tag-chip ${active ? "is-selected" : ""}`}
+                        aria-pressed={active}
+                        onClick={() => setPreferredSeason(opt.value)}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
 

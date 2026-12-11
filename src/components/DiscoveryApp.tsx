@@ -41,6 +41,8 @@ interface DiscoveryAppProps {
   initialBoardStatus: "none" | "skipped" | "analyzed";
   initialPreferredSize?: string;
   initialMaxBudgetCents?: number | null;
+  initialActiveSeason?: "winter" | "spring" | "summer" | "fall";
+  initialHasSubmittedFeedback?: boolean;
   initialEmptyReason?: string | null;
   openLookInitially?: boolean;
 }
@@ -102,6 +104,8 @@ export default function DiscoveryApp({
   initialBoardStatus,
   initialPreferredSize = "",
   initialMaxBudgetCents = null,
+  initialActiveSeason = "winter",
+  initialHasSubmittedFeedback = false,
   initialEmptyReason = null,
   openLookInitially = false,
 }: DiscoveryAppProps) {
@@ -119,6 +123,19 @@ export default function DiscoveryApp({
   const [maxBudgetCents, setMaxBudgetCents] = useState<number | null>(
     initialMaxBudgetCents
   );
+  const [activeSeason] = useState<string>(initialActiveSeason);
+  const [feedbackSubmitted, setFeedbackSubmitted] = useState<boolean>(
+    initialHasSubmittedFeedback
+  );
+  const [feedbackSkipped, setFeedbackSkipped] = useState<boolean>(false);
+  const [fbWouldBuy, setFbWouldBuy] = useState<"yes" | "maybe" | "no" | "">("");
+  const [fbStyleDetection, setFbStyleDetection] = useState<
+    "not_well" | "somewhat_well" | "very_well" | ""
+  >("");
+  const [fbWouldRecommend, setFbWouldRecommend] = useState<"yes" | "maybe" | "no" | "">("");
+  const [fbComments, setFbComments] = useState<string>("");
+  const [fbSaving, setFbSaving] = useState<boolean>(false);
+  const [fbError, setFbError] = useState<string | null>(null);
   const [emptyReason, setEmptyReason] = useState<string | null>(initialEmptyReason);
   const [mode, setMode] = useState<"live-catalog" | "fixtures">(initialMode);
   const [totalCatalog, setTotalCatalog] = useState<number>(initialTotalCatalog);
@@ -189,6 +206,39 @@ export default function DiscoveryApp({
       cancelled = true;
     };
   }, [user, initialPreferredSize, initialMaxBudgetCents, initialBoardStatus]);
+
+  const handleSubmitFeedback = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || fbSaving) return;
+    if (!fbWouldBuy || !fbStyleDetection || !fbWouldRecommend) {
+      setFbError("Please choose an option for each of the 3 quick questions, or tap Skip.");
+      return;
+    }
+    setFbSaving(true);
+    setFbError(null);
+    try {
+      const res = await fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          wouldBuy: fbWouldBuy,
+          styleDetection: fbStyleDetection,
+          wouldRecommend: fbWouldRecommend,
+          comments: fbComments.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFbError(data.error || "Could not save feedback right now.");
+        return;
+      }
+      setFeedbackSubmitted(true);
+    } catch {
+      setFbError("Network error saving feedback. You can retry or tap Skip.");
+    } finally {
+      setFbSaving(false);
+    }
+  };
 
   const trackRetailerClick = useCallback(() => {
     if (!user) return;
@@ -1172,12 +1222,13 @@ export default function DiscoveryApp({
         </div>
       )}
 
-      {user && !activeFilters && !lookSession && (preferredSize || maxBudgetCents) && (
+      {user && !activeFilters && !lookSession && (
         <div className="filter-banner" role="status">
           <span>
             PROFILE:{" "}
             {[
-              preferredSize ? `SIZE ${preferredSize} IN STOCK` : null,
+              activeSeason ? activeSeason.toUpperCase() : null,
+              preferredSize ? `SIZE ${preferredSize}` : null,
               maxBudgetCents ? `UNDER ${formatPrice(maxBudgetCents)}` : null,
               "US SHIPPING",
             ]
@@ -1490,6 +1541,126 @@ export default function DiscoveryApp({
                 ))}
               </ul>
 
+              {user && !activeFilters && !feedbackSubmitted && !feedbackSkipped && (
+                <form
+                  className="optional-links-box"
+                  onSubmit={handleSubmitFeedback}
+                  aria-label="Quick beta feedback"
+                  style={{ marginBottom: 12 }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                    <span className="section-num">QUICK BETA FEEDBACK (OPTIONAL)</span>
+                    <button
+                      type="button"
+                      className="filter-clear-btn"
+                      onClick={() => setFeedbackSkipped(true)}
+                    >
+                      SKIP
+                    </button>
+                  </div>
+
+                  {fbError && (
+                    <p style={{ fontSize: 11, color: "var(--forme-red-dark)", marginTop: 4 }} role="alert">
+                      {fbError}
+                    </p>
+                  )}
+
+                  <div className="field-group" style={{ marginTop: 6 }}>
+                    <span className="field-label">Would you have bought any of the items?</span>
+                    <div className="tag-list">
+                      {(["yes", "maybe", "no"] as const).map((val) => (
+                        <button
+                          key={val}
+                          type="button"
+                          className={`tag-chip ${fbWouldBuy === val ? "is-selected" : ""}`}
+                          aria-pressed={fbWouldBuy === val}
+                          onClick={() => setFbWouldBuy(val)}
+                        >
+                          {val.toUpperCase()}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="field-group" style={{ marginTop: 6 }}>
+                    <span className="field-label">How well did FORME detect your style?</span>
+                    <div className="tag-list">
+                      {(
+                        [
+                          { v: "not_well", l: "NOT WELL" },
+                          { v: "somewhat_well", l: "SOMEWHAT WELL" },
+                          { v: "very_well", l: "VERY WELL" },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.v}
+                          type="button"
+                          className={`tag-chip ${fbStyleDetection === opt.v ? "is-selected" : ""}`}
+                          aria-pressed={fbStyleDetection === opt.v}
+                          onClick={() => setFbStyleDetection(opt.v)}
+                        >
+                          {opt.l}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="field-group" style={{ marginTop: 6 }}>
+                    <span className="field-label">Would you tell a friend about FORME?</span>
+                    <div className="tag-list">
+                      {(["yes", "maybe", "no"] as const).map((val) => (
+                        <button
+                          key={val}
+                          type="button"
+                          className={`tag-chip ${fbWouldRecommend === val ? "is-selected" : ""}`}
+                          aria-pressed={fbWouldRecommend === val}
+                          onClick={() => setFbWouldRecommend(val)}
+                        >
+                          {val.toUpperCase()}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="field-group" style={{ marginTop: 6 }}>
+                    <label className="field-label" htmlFor="beta-feedback-comments">
+                      Any comments? (Optional)
+                    </label>
+                    <textarea
+                      id="beta-feedback-comments"
+                      className="forme-textarea"
+                      placeholder="What felt spot-on or off?"
+                      value={fbComments}
+                      onChange={(e) => setFbComments(e.target.value)}
+                    />
+                  </div>
+
+                  <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                    <button
+                      type="submit"
+                      className="forme-btn forme-btn--solid"
+                      disabled={fbSaving}
+                      style={{ flex: 1 }}
+                    >
+                      {fbSaving ? "SENDING..." : "SUBMIT FEEDBACK"}
+                    </button>
+                    <button
+                      type="button"
+                      className="forme-btn forme-btn--outline"
+                      onClick={() => setFeedbackSkipped(true)}
+                    >
+                      SKIP
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {user && !activeFilters && feedbackSubmitted && (
+                <div className="inline-notice" role="status" style={{ marginBottom: 10 }}>
+                  <span>✓ THANKS FOR YOUR BETA FEEDBACK.</span>
+                </div>
+              )}
+
               <div className="summary-controls">
                 <button
                   type="button"
@@ -1614,6 +1785,126 @@ export default function DiscoveryApp({
                   TRY A BROADER BUDGET OR CLEAR THE STYLIST FILTER.
                 </div>
               ) : null}
+
+              {user && !activeFilters && !feedbackSubmitted && !feedbackSkipped && (
+                <form
+                  className="optional-links-box"
+                  onSubmit={handleSubmitFeedback}
+                  aria-label="Quick beta feedback"
+                  style={{ marginBottom: 12 }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                    <span className="section-num">QUICK BETA FEEDBACK (OPTIONAL)</span>
+                    <button
+                      type="button"
+                      className="filter-clear-btn"
+                      onClick={() => setFeedbackSkipped(true)}
+                    >
+                      SKIP
+                    </button>
+                  </div>
+
+                  {fbError && (
+                    <p style={{ fontSize: 11, color: "var(--forme-red-dark)", marginTop: 4 }} role="alert">
+                      {fbError}
+                    </p>
+                  )}
+
+                  <div className="field-group" style={{ marginTop: 6 }}>
+                    <span className="field-label">Would you have bought any of the items?</span>
+                    <div className="tag-list">
+                      {(["yes", "maybe", "no"] as const).map((val) => (
+                        <button
+                          key={val}
+                          type="button"
+                          className={`tag-chip ${fbWouldBuy === val ? "is-selected" : ""}`}
+                          aria-pressed={fbWouldBuy === val}
+                          onClick={() => setFbWouldBuy(val)}
+                        >
+                          {val.toUpperCase()}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="field-group" style={{ marginTop: 6 }}>
+                    <span className="field-label">How well did FORME detect your style?</span>
+                    <div className="tag-list">
+                      {(
+                        [
+                          { v: "not_well", l: "NOT WELL" },
+                          { v: "somewhat_well", l: "SOMEWHAT WELL" },
+                          { v: "very_well", l: "VERY WELL" },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.v}
+                          type="button"
+                          className={`tag-chip ${fbStyleDetection === opt.v ? "is-selected" : ""}`}
+                          aria-pressed={fbStyleDetection === opt.v}
+                          onClick={() => setFbStyleDetection(opt.v)}
+                        >
+                          {opt.l}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="field-group" style={{ marginTop: 6 }}>
+                    <span className="field-label">Would you tell a friend about FORME?</span>
+                    <div className="tag-list">
+                      {(["yes", "maybe", "no"] as const).map((val) => (
+                        <button
+                          key={val}
+                          type="button"
+                          className={`tag-chip ${fbWouldRecommend === val ? "is-selected" : ""}`}
+                          aria-pressed={fbWouldRecommend === val}
+                          onClick={() => setFbWouldRecommend(val)}
+                        >
+                          {val.toUpperCase()}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="field-group" style={{ marginTop: 6 }}>
+                    <label className="field-label" htmlFor="beta-feedback-comments">
+                      Any comments? (Optional)
+                    </label>
+                    <textarea
+                      id="beta-feedback-comments"
+                      className="forme-textarea"
+                      placeholder="What felt spot-on or off?"
+                      value={fbComments}
+                      onChange={(e) => setFbComments(e.target.value)}
+                    />
+                  </div>
+
+                  <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                    <button
+                      type="submit"
+                      className="forme-btn forme-btn--solid"
+                      disabled={fbSaving}
+                      style={{ flex: 1 }}
+                    >
+                      {fbSaving ? "SENDING..." : "SUBMIT FEEDBACK"}
+                    </button>
+                    <button
+                      type="button"
+                      className="forme-btn forme-btn--outline"
+                      onClick={() => setFeedbackSkipped(true)}
+                    >
+                      SKIP
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {user && !activeFilters && feedbackSubmitted && (
+                <div className="inline-notice" role="status" style={{ marginBottom: 10 }}>
+                  <span>✓ THANKS FOR YOUR BETA FEEDBACK.</span>
+                </div>
+              )}
 
               <div className="summary-controls">
                 {activeFilters &&

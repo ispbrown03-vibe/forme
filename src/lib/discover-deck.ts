@@ -1,5 +1,7 @@
 import { formatPrice } from "./fixtures";
 import {
+  getCurrentSeason,
+  isUnsizedAccessory,
   isVerificationFresh,
   matchesRequestedSize,
   runLiveProductDiscovery,
@@ -8,13 +10,14 @@ import {
 import { rankUnseenProducts } from "./ranking";
 import {
   getTasteProfile,
+  getUserBetaFeedback,
   listProducts,
   listSavedProducts,
   listUserSwipes,
   updateProductVerification,
   upsertDiscoveredProducts,
 } from "./store";
-import type { Product, TasteProfile } from "./types";
+import type { Product, SeasonOption, TasteProfile } from "./types";
 
 export const FINITE_DECK_SIZE = 10;
 
@@ -28,7 +31,10 @@ export interface DiscoverDeckResult {
   boardStatus: TasteProfile["boardStatus"];
   boardSummary: TasteProfile["boardSummary"];
   preferredSize: string;
+  preferredSeason: SeasonOption;
+  activeSeason: "winter" | "spring" | "summer" | "fall";
   maxBudgetCents: number | null;
+  hasSubmittedFeedback: boolean;
   emptyReason: string | null;
   discoveryMeta: {
     liveSearchRan: boolean;
@@ -93,12 +99,15 @@ export async function buildDiscoverDeck(params: {
 
   const excludeSet = new Set(excludeIds);
 
-  const [{ products: initialProducts, mode }, swipes, taste] = await Promise.all([
-    listProducts({ activeOnly: true, usShippingOnly: true }),
-    listUserSwipes(userId),
-    getTasteProfile(userId),
-  ]);
+  const [{ products: initialProducts, mode }, swipes, taste, existingFeedback] =
+    await Promise.all([
+      listProducts({ activeOnly: true, usShippingOnly: true }),
+      listUserSwipes(userId),
+      getTasteProfile(userId),
+      getUserBetaFeedback(userId),
+    ]);
 
+  const activeSeason = taste.preferredSeason || getCurrentSeason();
   let workingProducts = [...initialProducts];
   let liveSearchRan = false;
   let storesQueried: string[] = [];
@@ -110,9 +119,11 @@ export async function buildDiscoverDeck(params: {
     products: workingProducts,
     swipes,
     boardTags: taste.boardTags,
+    includeDresses: false,
     maxBudgetCents: taste.maxBudgetCents,
     requiredSize: taste.preferredSize || undefined,
     preferredStyles: taste.boardSummary.style,
+    activeSeason,
     excludeIds: excludeSet,
     limit: FINITE_DECK_SIZE,
   });
@@ -120,7 +131,7 @@ export async function buildDiscoverDeck(params: {
   const freshLiveEligible = preRanked.filter(
     (p) => p.discoverySource === "live_discovery" && isVerificationFresh(p.sizeVerifiedAt)
   ).length;
-
+  const hasAccessoryInPre = preRanked.some((p) => isUnsizedAccessory(p));
   const strongStyleMatches = preRanked.filter((p) => p.score >= 0.6).length;
 
   const shouldRunLiveDiscovery =
@@ -129,6 +140,7 @@ export async function buildDiscoverDeck(params: {
     (forceLiveSearch ||
       preRanked.length < FINITE_DECK_SIZE ||
       freshLiveEligible < 2 ||
+      !hasAccessoryInPre ||
       strongStyleMatches < 6);
 
   if (shouldRunLiveDiscovery) {
@@ -199,14 +211,16 @@ export async function buildDiscoverDeck(params: {
     }
   }
 
-  // Final deterministic ranking with strict budget, size, style fit, US shipping, diversity, and <= 10 limit
+  // Final deterministic ranking with strict budget, size (clothing only), season, no dresses by default, and <= 10 limit
   const deck = rankUnseenProducts({
     products: workingProducts,
     swipes,
     boardTags: taste.boardTags,
+    includeDresses: false,
     maxBudgetCents: taste.maxBudgetCents,
     requiredSize: taste.preferredSize || undefined,
     preferredStyles: taste.boardSummary.style,
+    activeSeason,
     excludeIds: excludeSet,
     limit: FINITE_DECK_SIZE,
   });
@@ -235,7 +249,10 @@ export async function buildDiscoverDeck(params: {
     boardStatus: taste.boardStatus,
     boardSummary: taste.boardSummary,
     preferredSize: taste.preferredSize,
+    preferredSeason: taste.preferredSeason,
+    activeSeason,
     maxBudgetCents: taste.maxBudgetCents,
+    hasSubmittedFeedback: Boolean(existingFeedback),
     emptyReason,
     discoveryMeta: {
       liveSearchRan,

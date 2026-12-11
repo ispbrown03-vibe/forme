@@ -34,6 +34,7 @@ const ActionSchema = z.discriminatedUnion("action", [
     styleLean: z.enum(["feminine", "masculine", "both", ""]).optional(),
     favoredBrands: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
     preferredSize: z.string().trim().max(20).optional(),
+    preferredSeason: z.enum(["winter", "spring", "summer", "fall", ""]).optional(),
     maxBudgetCents: z.number().int().min(100).max(5000000).nullable().optional(),
     instagramLinks: z.array(z.string().trim().max(240)).max(5).optional(),
     pinterestUrl: z.string().trim().max(300).optional(),
@@ -226,6 +227,10 @@ export async function POST(request: Request) {
       parsed.data.preferredSize !== undefined
         ? parsed.data.preferredSize.trim().toUpperCase()
         : existing.preferredSize;
+    const preferredSeason =
+      parsed.data.preferredSeason !== undefined
+        ? parsed.data.preferredSeason
+        : existing.preferredSeason;
     const maxBudgetCents =
       parsed.data.maxBudgetCents !== undefined
         ? parsed.data.maxBudgetCents
@@ -271,6 +276,7 @@ export async function POST(request: Request) {
       styleLean,
       favoredBrands,
       preferredSize,
+      preferredSeason,
       maxBudgetCents,
       instagramLinks,
       pinterestUrl,

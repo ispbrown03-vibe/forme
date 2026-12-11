@@ -1,4 +1,4 @@
-import { matchesRequestedSize } from "./live-discovery";
+import { isUnsizedAccessory, matchesRequestedSize } from "./live-discovery";
 import type { Product, StylistFilters, SwipeDecision } from "./types";
 
 export interface RankedProduct extends Product {
@@ -203,6 +203,7 @@ export function matchesFilters(product: Product, filters?: StylistFilters | null
   }
   if (
     filters.requiredSize &&
+    !isUnsizedAccessory(product) &&
     !matchesRequestedSize(product.availableSizes, filters.requiredSize)
   ) {
     return false;
@@ -279,15 +280,39 @@ function expandStyleTokens(styles: string[]): { exact: Set<string>; expanded: Se
  * Deterministic ranking engine with verified US shipping, strict style relevance,
  * modest brand boost, near-duplicate suppression, and multi-retailer mixing.
  */
+const SEASON_SIGNALS: Record<
+  "winter" | "spring" | "summer" | "fall",
+  { boost: string[]; penalize: string[] }
+> = {
+  winter: {
+    boost: ["coats", "jackets", "knitwear", "cashmere", "wool", "sweater", "cardigan", "turtleneck", "mohair", "fleece", "boots", "scarf", "beanie", "velvet", "cord"],
+    penalize: ["shorts", "skort", "strapless", "sleeveless", "sandal", "linen"],
+  },
+  spring: {
+    boost: ["trench", "cardigan", "linen", "blouse", "poplin", "cotton", "loafer", "tops", "jackets", "bags", "sunglasses"],
+    penalize: ["puffer", "fleece", "mohair", "parka"],
+  },
+  summer: {
+    boost: ["linen", "tank", "shorts", "skort", "sleeveless", "strapless", "sandal", "sunglasses", "poplin", "cotton", "bags"],
+    penalize: ["coats", "cashmere", "wool", "mohair", "fleece", "turtleneck", "puffer", "parka"],
+  },
+  fall: {
+    boost: ["blazer", "trench", "jackets", "knitwear", "sweater", "cardigan", "cord", "twill", "boots", "burgundy", "olive", "espresso", "pants"],
+    penalize: ["strapless", "shorts", "sandal"],
+  },
+};
+
 export function rankUnseenProducts(params: {
   products: Product[];
   swipes: SwipeDecision[];
   boardTags: Record<string, number>;
   filters?: StylistFilters | null;
   includeSwipedForSearch?: boolean;
+  includeDresses?: boolean;
   maxBudgetCents?: number | null;
   requiredSize?: string;
   preferredStyles?: string[];
+  activeSeason?: "winter" | "spring" | "summer" | "fall";
   excludeIds?: Set<string>;
   limit?: number;
 }): RankedProduct[] {
@@ -297,9 +322,11 @@ export function rankUnseenProducts(params: {
     boardTags,
     filters,
     includeSwipedForSearch = false,
+    includeDresses = Boolean(filters),
     maxBudgetCents,
     requiredSize,
     preferredStyles = [],
+    activeSeason,
     excludeIds,
     limit,
   } = params;
@@ -328,10 +355,19 @@ export function rankUnseenProducts(params: {
     if (!p.active || !p.shipsToUs) return false;
     if (!includeSwipedForSearch && seenIds.has(p.id)) return false;
     if (excludeIds?.has(p.id)) return false;
+    // Keep dresses out of the default Discover deck; include when explicitly searched
+    if (!includeDresses && p.category.toLowerCase() === "dresses") {
+      return false;
+    }
     if (typeof maxBudgetCents === "number" && maxBudgetCents > 0 && p.priceCents > maxBudgetCents) {
       return false;
     }
-    if (requiredSize && !matchesRequestedSize(p.availableSizes, requiredSize)) {
+    // Apply clothing size checks ONLY to items that require sizing (skip bags, jewelry, belts, sunglasses)
+    if (
+      requiredSize &&
+      !isUnsizedAccessory(p) &&
+      !matchesRequestedSize(p.availableSizes, requiredSize)
+    ) {
       return false;
     }
     if (!matchesFilters(p, filters)) return false;
@@ -348,6 +384,8 @@ export function rankUnseenProducts(params: {
 
     return true;
   });
+
+  const seasonRules = activeSeason ? SEASON_SIGNALS[activeSeason] : null;
 
   const scored: RankedProduct[] = eligible.map((product) => {
     const tags = distinctProductTags(product);
@@ -375,6 +413,16 @@ export function rankUnseenProducts(params: {
       styleBonus = Math.min(1.5, exactHits * 0.75 + synHits * 0.25);
     }
 
+    // Seasonal ranking signal
+    let seasonBonus = 0;
+    if (seasonRules) {
+      const tagSet = new Set(tags);
+      const hasBoost = seasonRules.boost.some((kw) => tagSet.has(kw));
+      const hasPenalize = seasonRules.penalize.some((kw) => tagSet.has(kw));
+      if (hasBoost) seasonBonus += 0.35;
+      else if (hasPenalize) seasonBonus -= 0.15;
+    }
+
     // Bonus for custom title-token matches not already in coreTags
     let customTitleBonus = 0;
     const coreSet = new Set(coreTags);
@@ -389,7 +437,7 @@ export function rankUnseenProducts(params: {
     const modestBrandBoost = Math.max(-0.2, Math.min(0.2, brandAff * 0.1));
 
     const finalScore = Number(
-      (baseMean + styleBonus + customTitleBonus + modestBrandBoost).toFixed(6)
+      (baseMean + styleBonus + seasonBonus + customTitleBonus + modestBrandBoost).toFixed(6)
     );
     return { ...product, score: finalScore };
   });

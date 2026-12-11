@@ -6,9 +6,11 @@ import { isTestAccountEmail } from "./admin";
 import { LOOP01_FIXTURE_PRODUCTS } from "./fixtures";
 import type {
   AuthUser,
+  BetaFeedback,
   BoardTagSummary,
   DecisionType,
   Product,
+  SeasonOption,
   SwipeDecision,
   TasteProfile,
 } from "./types";
@@ -50,6 +52,7 @@ interface LocalDbSchema {
   swipeDecisions: SwipeDecision[];
   tasteProfiles: Record<string, TasteProfile>;
   analyticsEvents?: StoredAnalyticsEvent[];
+  betaFeedback?: Record<string, BetaFeedback>;
 }
 
 let pgPool: Pool | null = null;
@@ -980,7 +983,7 @@ export async function getTasteProfile(userId: string): Promise<TasteProfile> {
   if (isNeonConfigured()) {
     const pool = getPgPool();
     const res = await pool.query(
-      `SELECT user_id, style_lean, favored_brands, preferred_size, max_budget_cents, instagram_links, pinterest_url, board_tags, board_summary, board_status, updated_at
+      `SELECT user_id, style_lean, favored_brands, preferred_size, preferred_season, max_budget_cents, instagram_links, pinterest_url, board_tags, board_summary, board_status, updated_at
        FROM taste_profiles WHERE user_id = $1`,
       [userId]
     );
@@ -993,6 +996,7 @@ export async function getTasteProfile(userId: string): Promise<TasteProfile> {
           ? r.favored_brands.map(String)
           : [],
         preferredSize: String(r.preferred_size || ""),
+        preferredSeason: (r.preferred_season as SeasonOption) || "",
         maxBudgetCents:
           typeof r.max_budget_cents === "number" ? r.max_budget_cents : null,
         instagramLinks: Array.isArray(r.instagram_links)
@@ -1010,6 +1014,7 @@ export async function getTasteProfile(userId: string): Promise<TasteProfile> {
       styleLean: "",
       favoredBrands: [],
       preferredSize: "",
+      preferredSeason: "",
       maxBudgetCents: null,
       instagramLinks: [],
       pinterestUrl: "",
@@ -1030,6 +1035,7 @@ export async function getTasteProfile(userId: string): Promise<TasteProfile> {
           ? existing.favoredBrands
           : [],
         preferredSize: existing.preferredSize ?? "",
+        preferredSeason: existing.preferredSeason ?? "",
         maxBudgetCents:
           typeof existing.maxBudgetCents === "number"
             ? existing.maxBudgetCents
@@ -1044,6 +1050,7 @@ export async function getTasteProfile(userId: string): Promise<TasteProfile> {
         styleLean: "",
         favoredBrands: [],
         preferredSize: "",
+        preferredSeason: "",
         maxBudgetCents: null,
         instagramLinks: [],
         pinterestUrl: "",
@@ -1060,6 +1067,7 @@ export async function saveTasteProfile(profile: TasteProfile): Promise<TasteProf
     styleLean: profile.styleLean ?? "",
     favoredBrands: profile.favoredBrands ?? [],
     preferredSize: (profile.preferredSize ?? "").trim(),
+    preferredSeason: (profile.preferredSeason ?? "") as SeasonOption,
     maxBudgetCents:
       typeof profile.maxBudgetCents === "number" && profile.maxBudgetCents > 0
         ? Math.round(profile.maxBudgetCents)
@@ -1072,12 +1080,13 @@ export async function saveTasteProfile(profile: TasteProfile): Promise<TasteProf
   if (isNeonConfigured()) {
     const pool = getPgPool();
     await pool.query(
-      `INSERT INTO taste_profiles (user_id, style_lean, favored_brands, preferred_size, max_budget_cents, instagram_links, pinterest_url, board_tags, board_summary, board_status, updated_at)
-       VALUES ($1, $2, $3::jsonb, $4, $5, $6::jsonb, $7, $8::jsonb, $9::jsonb, $10, $11)
+      `INSERT INTO taste_profiles (user_id, style_lean, favored_brands, preferred_size, preferred_season, max_budget_cents, instagram_links, pinterest_url, board_tags, board_summary, board_status, updated_at)
+       VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7::jsonb, $8, $9::jsonb, $10::jsonb, $11, $12)
        ON CONFLICT (user_id) DO UPDATE SET
          style_lean = EXCLUDED.style_lean,
          favored_brands = EXCLUDED.favored_brands,
          preferred_size = EXCLUDED.preferred_size,
+         preferred_season = EXCLUDED.preferred_season,
          max_budget_cents = EXCLUDED.max_budget_cents,
          instagram_links = EXCLUDED.instagram_links,
          pinterest_url = EXCLUDED.pinterest_url,
@@ -1090,6 +1099,7 @@ export async function saveTasteProfile(profile: TasteProfile): Promise<TasteProf
         updated.styleLean,
         JSON.stringify(updated.favoredBrands),
         updated.preferredSize,
+        updated.preferredSeason,
         updated.maxBudgetCents,
         JSON.stringify(updated.instagramLinks),
         updated.pinterestUrl,
@@ -1170,6 +1180,100 @@ export interface AdminBetaMetrics {
     activeDays: number;
     isReturning: boolean;
   }>;
+  betaFeedback: Array<{
+    userId: string;
+    wouldBuy: "yes" | "maybe" | "no";
+    styleDetection: "not_well" | "somewhat_well" | "very_well";
+    wouldRecommend: "yes" | "maybe" | "no";
+    comments: string;
+    submittedDate: string;
+    isTestAccount: boolean;
+  }>;
+}
+
+export async function getUserBetaFeedback(userId: string): Promise<BetaFeedback | null> {
+  if (isNeonConfigured()) {
+    const pool = getPgPool();
+    const res = await pool.query(
+      `SELECT user_id, would_buy, style_detection, would_recommend, comments, created_at, updated_at
+       FROM beta_feedback WHERE user_id = $1`,
+      [userId]
+    );
+    if (!res.rowCount) return null;
+    const r = res.rows[0];
+    return {
+      userId: String(r.user_id),
+      wouldBuy: r.would_buy as BetaFeedback["wouldBuy"],
+      styleDetection: r.style_detection as BetaFeedback["styleDetection"],
+      wouldRecommend: r.would_recommend as BetaFeedback["wouldRecommend"],
+      comments: String(r.comments || ""),
+      createdAt: new Date(r.created_at).toISOString(),
+      updatedAt: new Date(r.updated_at).toISOString(),
+    };
+  }
+
+  const db = readLocalDb();
+  return db.betaFeedback?.[userId] ?? null;
+}
+
+export async function saveBetaFeedback(params: {
+  userId: string;
+  wouldBuy: "yes" | "maybe" | "no";
+  styleDetection: "not_well" | "somewhat_well" | "very_well";
+  wouldRecommend: "yes" | "maybe" | "no";
+  comments?: string;
+}): Promise<BetaFeedback> {
+  const nowIso = new Date().toISOString();
+  const comments = (params.comments || "").trim().slice(0, 1000);
+
+  if (isNeonConfigured()) {
+    const pool = getPgPool();
+    const res = await pool.query(
+      `INSERT INTO beta_feedback (user_id, would_buy, style_detection, would_recommend, comments, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $6)
+       ON CONFLICT (user_id) DO UPDATE SET
+         would_buy = EXCLUDED.would_buy,
+         style_detection = EXCLUDED.style_detection,
+         would_recommend = EXCLUDED.would_recommend,
+         comments = EXCLUDED.comments,
+         updated_at = EXCLUDED.updated_at
+       RETURNING user_id, would_buy, style_detection, would_recommend, comments, created_at, updated_at`,
+      [
+        params.userId,
+        params.wouldBuy,
+        params.styleDetection,
+        params.wouldRecommend,
+        comments,
+        nowIso,
+      ]
+    );
+    const r = res.rows[0];
+    return {
+      userId: String(r.user_id),
+      wouldBuy: r.would_buy as BetaFeedback["wouldBuy"],
+      styleDetection: r.style_detection as BetaFeedback["styleDetection"],
+      wouldRecommend: r.would_recommend as BetaFeedback["wouldRecommend"],
+      comments: String(r.comments || ""),
+      createdAt: new Date(r.created_at).toISOString(),
+      updatedAt: new Date(r.updated_at).toISOString(),
+    };
+  }
+
+  const db = readLocalDb();
+  db.betaFeedback = db.betaFeedback || {};
+  const existing = db.betaFeedback[params.userId];
+  const saved: BetaFeedback = {
+    userId: params.userId,
+    wouldBuy: params.wouldBuy,
+    styleDetection: params.styleDetection,
+    wouldRecommend: params.wouldRecommend,
+    comments,
+    createdAt: existing?.createdAt || nowIso,
+    updatedAt: nowIso,
+  };
+  db.betaFeedback[params.userId] = saved;
+  writeLocalDb(db);
+  return saved;
 }
 
 const RETURNING_ACTION_EVENTS = new Set([
@@ -1183,14 +1287,19 @@ export async function getAdminBetaMetrics(): Promise<AdminBetaMetrics> {
   let onboardedIds = new Set<string>();
   let allSwipes: Array<{ userId: string; decision: string; createdAt: string }> = [];
   let allEvents: Array<{ userId: string; eventName: string; eventDay: string }> = [];
+  let allFeedback: BetaFeedback[] = [];
 
   if (isNeonConfigured()) {
     const pool = getPgPool();
-    const [uRes, tRes, sRes, eRes] = await Promise.all([
+    const [uRes, tRes, sRes, eRes, fRes] = await Promise.all([
       pool.query(`SELECT id, email, created_at FROM users ORDER BY created_at DESC`),
       pool.query(`SELECT user_id FROM taste_profiles WHERE board_status = 'analyzed'`),
       pool.query(`SELECT user_id, decision, created_at FROM swipe_decisions`),
       pool.query(`SELECT user_id, event_name, event_day FROM analytics_events`),
+      pool.query(
+        `SELECT user_id, would_buy, style_detection, would_recommend, comments, created_at, updated_at
+         FROM beta_feedback ORDER BY updated_at DESC`
+      ),
     ]);
 
     allUsers = uRes.rows.map((r) => ({
@@ -1209,6 +1318,15 @@ export async function getAdminBetaMetrics(): Promise<AdminBetaMetrics> {
       eventName: String(r.event_name),
       eventDay: String(r.event_day).slice(0, 10),
     }));
+    allFeedback = fRes.rows.map((r) => ({
+      userId: String(r.user_id),
+      wouldBuy: r.would_buy as BetaFeedback["wouldBuy"],
+      styleDetection: r.style_detection as BetaFeedback["styleDetection"],
+      wouldRecommend: r.would_recommend as BetaFeedback["wouldRecommend"],
+      comments: String(r.comments || ""),
+      createdAt: new Date(r.created_at).toISOString(),
+      updatedAt: new Date(r.updated_at).toISOString(),
+    }));
   } else {
     const db = readLocalDb();
     allUsers = db.users.map((u) => ({ id: u.id, email: u.email, createdAt: u.createdAt }));
@@ -1225,6 +1343,9 @@ export async function getAdminBetaMetrics(): Promise<AdminBetaMetrics> {
       eventName: e.eventName,
       eventDay: e.eventDay,
     }));
+    allFeedback = Object.values(db.betaFeedback || {}).sort((a, b) =>
+      b.updatedAt.localeCompare(a.updatedAt)
+    );
   }
 
   const betaUsers = allUsers.filter((u) => !isTestAccountEmail(u.email));
@@ -1283,6 +1404,17 @@ export async function getAdminBetaMetrics(): Promise<AdminBetaMetrics> {
     };
   });
 
+  const userEmailById = new Map(allUsers.map((u) => [u.id, u.email]));
+  const betaFeedback = allFeedback.map((f) => ({
+    userId: f.userId,
+    wouldBuy: f.wouldBuy,
+    styleDetection: f.styleDetection,
+    wouldRecommend: f.wouldRecommend,
+    comments: f.comments,
+    submittedDate: f.updatedAt.slice(0, 10),
+    isTestAccount: isTestAccountEmail(userEmailById.get(f.userId) || ""),
+  }));
+
   return {
     generatedAt: new Date().toISOString(),
     totalSignups: betaUsers.length,
@@ -1292,5 +1424,6 @@ export async function getAdminBetaMetrics(): Promise<AdminBetaMetrics> {
     excludedTestAccounts,
     eventCounts,
     recentUsers: recentUsers.slice(0, 50),
+    betaFeedback: betaFeedback.slice(0, 50),
   };
 }

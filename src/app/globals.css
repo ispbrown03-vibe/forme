@@ -24,17 +24,25 @@
 
 html,
 body {
-  height: 100%;
+  min-height: 100%;
   background-color: var(--slate-bg);
   color: var(--ink-navy);
   font-family: var(--font-grotesque);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
-  overflow-x: hidden;
   position: relative;
+}
+
+/* Prevent iOS Safari auto-zoom on input focus while preserving pinch-to-zoom */
+input,
+textarea,
+select {
+  font-size: 16px;
 }
 
 /* Tactile paper/film noise overlay from approved FORME hero */
@@ -60,14 +68,15 @@ body {
 .discovery-screen {
   width: 100%;
   max-width: 430px;
-  min-height: 100dvh;
+  min-height: 100svh;
   height: auto;
   display: flex;
   flex-direction: column;
-  padding: max(12px, env(safe-area-inset-top)) 14px max(12px, env(safe-area-inset-bottom));
+  padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
   background-color: var(--slate-bg);
   position: relative;
   z-index: 1;
+  overflow-x: clip;
 }
 
 .discovery-screen--scroll {
@@ -213,23 +222,26 @@ body {
 .stylist-input {
   flex: 1 1 auto;
   min-width: 0;
-  height: 34px;
+  height: 40px;
   padding: 0 10px;
   background-color: var(--card-bg);
   border: 1.5px solid var(--forme-red);
   color: var(--ink-navy);
   font-family: var(--font-grotesque);
-  font-size: 12px;
+  font-size: 16px;
+  line-height: 1.2;
   border-radius: 0;
+  -webkit-appearance: none;
 }
 
 .stylist-input::placeholder {
   color: var(--ink-navy-muted);
+  font-size: 13px;
 }
 
 .stylist-submit {
-  height: 34px;
-  padding: 0 10px;
+  height: 40px;
+  padding: 0 11px;
   background-color: var(--forme-red);
   color: var(--crisp-white);
   border: 1.5px solid var(--forme-red);
@@ -409,23 +421,24 @@ body {
   pointer-events: none;
 }
 
-/* Photo Bay — preserves natural 3:4 garment ratio without squishing on short screens */
+/* Photo Bay — stable svh height prevents Safari jumping when keyboard/toolbar opens;
+   object-fit: contain keeps the entire garment/accessory in frame without cropping */
 .photo-frame {
   position: relative;
   width: 100%;
-  aspect-ratio: 3 / 4;
-  max-height: 455px;
+  height: clamp(230px, 46svh, 390px);
   overflow: hidden;
-  background-color: #C7D0E1;
+  background-color: #E2E6F0;
   border-bottom: 1.5px solid var(--forme-red);
   cursor: grab;
+  flex-shrink: 0;
 }
 
 .card-image {
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  object-position: center 14%;
+  object-fit: contain;
+  object-position: center center;
   display: block;
   pointer-events: none;
 }
@@ -804,14 +817,30 @@ body {
 }
 
 .forme-input {
-  height: 40px;
+  height: 42px;
   padding: 0 10px;
   background-color: var(--card-bg);
   border: 1.5px solid var(--forme-red);
   color: var(--ink-navy);
   font-family: var(--font-grotesque);
-  font-size: 13px;
+  font-size: 16px;
   border-radius: 0;
+  -webkit-appearance: none;
+}
+
+.forme-textarea {
+  width: 100%;
+  min-height: 72px;
+  padding: 8px 10px;
+  background-color: var(--card-bg);
+  border: 1.5px solid var(--forme-red);
+  color: var(--ink-navy);
+  font-family: var(--font-grotesque);
+  font-size: 16px;
+  line-height: 1.35;
+  border-radius: 0;
+  resize: vertical;
+  -webkit-appearance: none;
 }
 
 .tag-grid {

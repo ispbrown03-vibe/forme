@@ -27,6 +27,8 @@ export default async function DiscoverPage({
           initialBoardStatus="none"
           initialPreferredSize=""
           initialMaxBudgetCents={null}
+          initialActiveSeason="winter"
+          initialHasSubmittedFeedback={false}
           initialEmptyReason={null}
           openLookInitially={openLookInitially}
         />
@@ -53,6 +55,8 @@ export default async function DiscoverPage({
         initialBoardStatus={result.boardStatus}
         initialPreferredSize={result.preferredSize}
         initialMaxBudgetCents={result.maxBudgetCents}
+        initialActiveSeason={result.activeSeason}
+        initialHasSubmittedFeedback={result.hasSubmittedFeedback}
         initialEmptyReason={result.emptyReason}
         openLookInitially={openLookInitially}
       />

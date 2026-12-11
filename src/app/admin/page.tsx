@@ -135,6 +135,49 @@ export default async function AdminPage() {
 
             <div className="optional-links-box">
               <span className="section-num">
+                BETA FEEDBACK RESPONSES ({metrics.betaFeedback.length})
+              </span>
+              {metrics.betaFeedback.length === 0 ? (
+                <p className="field-hint" style={{ marginTop: 6 }}>
+                  No feedback submitted yet.
+                </p>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 8 }}>
+                  {metrics.betaFeedback.map((fb) => (
+                    <div
+                      key={fb.userId}
+                      style={{
+                        border: "1px solid rgba(10,18,64,0.18)",
+                        padding: "8px 10px",
+                        fontSize: 11,
+                        background: "var(--card-bg)",
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontWeight: 700 }}>
+                        <span>
+                          {fb.userId.slice(0, 14)}…{" "}
+                          {fb.isTestAccount ? "(TEST)" : "(BETA)"}
+                        </span>
+                        <span>{fb.submittedDate}</span>
+                      </div>
+                      <div style={{ marginTop: 4, display: "flex", flexWrap: "wrap", gap: 8 }}>
+                        <span>BUY: <strong>{fb.wouldBuy.toUpperCase()}</strong></span>
+                        <span>STYLE: <strong>{fb.styleDetection.replace("_", " ").toUpperCase()}</strong></span>
+                        <span>FRIEND: <strong>{fb.wouldRecommend.toUpperCase()}</strong></span>
+                      </div>
+                      {fb.comments && (
+                        <p style={{ marginTop: 5, color: "var(--ink-navy)" }}>
+                          “{fb.comments}”
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="optional-links-box">
+              <span className="section-num">
                 BETA ACCOUNTS ({metrics.recentUsers.length}) · INTERNAL IDS ONLY
               </span>
               {metrics.recentUsers.length === 0 ? (
