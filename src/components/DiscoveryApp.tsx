@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { formatPrice, formatRetailerHost, toProxyImageUrl } from "@/lib/fixtures";
+import { resolveRetailerSizeMatch } from "@/lib/size-charts";
 import type { AuthUser, Product, StylistFilters } from "@/lib/types";
 
 interface LookSlot {
@@ -1436,17 +1437,18 @@ export default function DiscoveryApp({
                       </span>
                     ) : activeCard.isDemo ? (
                       <span className="demo-pill">FIXTURE</span>
-                    ) : preferredSize &&
-                      Array.isArray(activeCard.availableSizes) &&
-                      activeCard.availableSizes
-                        .map((s) => s.trim().toUpperCase())
-                        .includes(preferredSize.trim().toUpperCase()) ? (
-                      <span className="demo-pill">
-                        IN STOCK · {preferredSize}
-                      </span>
-                    ) : activeCard.discoverySource === "live_discovery" ? (
-                      <span className="demo-pill">LIVE FIND · US</span>
-                    ) : null}
+                    ) : (() => {
+                      const sizeMatch = preferredSize
+                        ? resolveRetailerSizeMatch(activeCard, preferredSize)
+                        : null;
+                      if (sizeMatch?.matched && sizeMatch.badgeLabel) {
+                        return <span className="demo-pill">{sizeMatch.badgeLabel}</span>;
+                      }
+                      if (activeCard.discoverySource === "live_discovery") {
+                        return <span className="demo-pill">LIVE FIND · US</span>;
+                      }
+                      return null;
+                    })()}
                     {activeCard.lookLabel && (
                       <span className="photo-caption">{activeCard.lookLabel}</span>
                     )}

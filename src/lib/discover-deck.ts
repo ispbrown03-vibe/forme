@@ -3,11 +3,11 @@ import {
   getCurrentSeason,
   isUnsizedAccessory,
   isVerificationFresh,
-  matchesRequestedSize,
   runLiveProductDiscovery,
   verifyExistingProductsLive,
 } from "./live-discovery";
 import { rankUnseenProducts } from "./ranking";
+import { resolveRetailerSizeMatch } from "./size-charts";
 import {
   getTasteProfile,
   getUserBetaFeedback,
@@ -61,7 +61,9 @@ function buildEmptyReason(params: {
       : allUnseen;
 
   const withinSize = size
-    ? withinBudget.filter((p) => matchesRequestedSize(p.availableSizes, size))
+    ? withinBudget.filter(
+        (p) => isUnsizedAccessory(p) || resolveRetailerSizeMatch(p, size).matched
+      )
     : withinBudget;
 
   if (allUnseen.length === 0 && excludeCount > 0) {

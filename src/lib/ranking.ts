@@ -1,4 +1,5 @@
-import { isUnsizedAccessory, matchesRequestedSize } from "./live-discovery";
+import { isUnsizedAccessory } from "./live-discovery";
+import { resolveRetailerSizeMatch } from "./size-charts";
 import type { Product, StylistFilters, SwipeDecision } from "./types";
 
 export interface RankedProduct extends Product {
@@ -252,7 +253,7 @@ export function matchesFilters(product: Product, filters?: StylistFilters | null
   if (
     filters.requiredSize &&
     !isUnsizedAccessory(product) &&
-    !matchesRequestedSize(product.availableSizes, filters.requiredSize)
+    !resolveRetailerSizeMatch(product, filters.requiredSize).matched
   ) {
     return false;
   }
@@ -447,7 +448,7 @@ export function rankUnseenProducts(params: {
     if (
       requiredSize &&
       !isUnsizedAccessory(p) &&
-      !matchesRequestedSize(p.availableSizes, requiredSize)
+      !resolveRetailerSizeMatch(p, requiredSize).matched
     ) {
       return false;
     }
