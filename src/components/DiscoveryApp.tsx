@@ -6,7 +6,17 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { formatPrice, formatRetailerHost } from "@/lib/fixtures";
 import { ProductImage } from "./ProductImage";
 import { resolveRetailerSizeMatch } from "@/lib/size-charts";
-import type { AuthUser, Product, StylistFilters } from "@/lib/types";
+import type { AuthUser, PassReason, Product, StylistFilters } from "@/lib/types";
+
+const MAX_DAILY_DECK = 60;
+
+const PASS_REASON_OPTIONS: Array<{ value: PassReason; label: string; hint: string }> = [
+  { value: "wrong_color", label: "1. Wrong Color", hint: "Show less of this color" },
+  { value: "wrong_category", label: "2. Wrong Category", hint: "Show less of this item type" },
+  { value: "wrong_fit", label: "3. Wrong Fit / Cut", hint: "Adjust silhouette & cut" },
+  { value: "dislike_brand", label: "4. Don't like this brand", hint: "Hide this brand" },
+  { value: "not_for_me", label: "5. Just not for me", hint: "Keep brand, tweak style" },
+];
 
 interface LookSlot {
   slot: string;
@@ -128,6 +138,8 @@ export default function DiscoveryApp({
   );
   const shownIdsRef = useRef<string[]>(initialDeck.map((p) => p.id));
   const [batchOffset, setBatchOffset] = useState<number>(0);
+  const [swipedInSession, setSwipedInSession] = useState<number>(0);
+  const [pendingPassCard, setPendingPassCard] = useState<Product | null>(null);
   const [nextPageToken, setNextPageToken] = useState<string | null>(initialNextPageToken);
   const [loadingMore, setLoadingMore] = useState<boolean>(false);
   const [hasMoreItems, setHasMoreItems] = useState<boolean>(initialHasMore);
@@ -417,14 +429,19 @@ export default function DiscoveryApp({
     );
   })();
 
-  const activeCard = lookSession ? currentLookCandidate : deck[0] ?? null;
+  const reachedDailyCap = Boolean(user && !activeFilters && !lookSession && swipedInSession >= MAX_DAILY_DECK);
+  const activeCard = lookSession
+    ? currentLookCandidate
+    : reachedDailyCap
+      ? null
+      : deck[0] ?? null;
 
   const displayTotal = lookSession
     ? lookSession.slots.length
     : activeFilters
       ? deck.length
       : user
-        ? batchTotal
+        ? MAX_DAILY_DECK
         : initialDeck.length;
 
   const swipedIndex = lookSession
@@ -434,7 +451,7 @@ export default function DiscoveryApp({
       : activeFilters
         ? 1
         : user
-          ? Math.min(batchTotal, Math.max(1, batchTotal - deck.length + 1))
+          ? Math.min(MAX_DAILY_DECK, swipedInSession + 1)
           : Math.min(initialDeck.length, guestHistory.length + 1);
 
   const canUndo = lookSession
@@ -522,7 +539,8 @@ export default function DiscoveryApp({
   const commitSwipe = useCallback(
     async (
       decision: "like" | "pass",
-      retryContext?: { productId: string; requestId: string }
+      retryContext?: { productId: string; requestId: string },
+      passReason?: PassReason
     ) => {
       if (isBusy) return;
 
@@ -638,6 +656,7 @@ export default function DiscoveryApp({
           body: JSON.stringify({
             productId: target.id,
             decision,
+            ...(decision === "pass" && passReason ? { passReason } : {}),
             clientRequestId: requestId,
           }),
         });
@@ -675,7 +694,8 @@ export default function DiscoveryApp({
               prev ? prev.filter((p) => p.id !== target.id) : prev
             );
           } else {
-            // Endless feed: pop swiped card cleanly while preserving any background-prefetched cards
+            // Endless feed (capped at 60/day): increment counter & pop swiped card cleanly
+            setSwipedInSession((c) => c + 1);
             setDeck((prev) => {
               const remaining = prev.filter((p) => p.id !== target.id);
               if (
@@ -772,6 +792,7 @@ export default function DiscoveryApp({
       setSavedCount(data.savedCount);
       setLastDecisionId(data.lastDecisionId);
       setTotalCatalog(data.totalCatalog);
+      setSwipedInSession((c) => Math.max(0, c - 1));
       if (data.undone?.decision === "like") {
         setSavedItems((prev) => prev.filter((p) => p.id !== data.undone.productId));
       }
@@ -799,8 +820,26 @@ export default function DiscoveryApp({
     shownIdsRef.current = shownIds;
   }, [shownIds]);
 
-  // Endless feed ("Instagram Reels" feel): automatically prefetch the next page of 10
-  // in the background as the user nears the end of the current stack (<= 4 cards left).
+  const initiatePass = useCallback(() => {
+    if (isBusy || !activeCard) return;
+    if (lookSession || !user) {
+      void commitSwipe("pass");
+      return;
+    }
+    setDragDx(0);
+    setPendingPassCard(activeCard);
+  }, [activeCard, commitSwipe, isBusy, lookSession, user]);
+
+  const handleSelectPassReason = useCallback(
+    (reason: PassReason) => {
+      setPendingPassCard(null);
+      void commitSwipe("pass", undefined, reason);
+    },
+    [commitSwipe]
+  );
+
+  // Endless feed ("Instagram Reels" feel, capped at 60 items/day): automatically prefetch
+  // the next page of 10 in the background as the user nears the end of the stack (<= 4 left).
   const prefetchNextBatch = useCallback(async () => {
     if (
       !user ||
@@ -808,7 +847,8 @@ export default function DiscoveryApp({
       lookSession ||
       prefetchingRef.current ||
       loadingMore ||
-      !hasMoreItems
+      !hasMoreItems ||
+      shownIdsRef.current.length >= MAX_DAILY_DECK
     ) {
       return;
     }
@@ -836,17 +876,21 @@ export default function DiscoveryApp({
           ? data.nextPageToken.trim()
           : null;
       setBatchOffset(nextPage);
-      setNextPageToken(newToken);
-      if (incoming.length === 0) {
-        setHasMoreItems(Boolean(newToken));
-        return;
-      }
+
       const alreadyShown = new Set(shownIdsRef.current);
-      const uniqueIncoming = incoming.filter((p) => !alreadyShown.has(p.id));
+      const remainingAllowance = Math.max(0, MAX_DAILY_DECK - shownIdsRef.current.length);
+      const uniqueIncoming = incoming
+        .filter((p) => !alreadyShown.has(p.id))
+        .slice(0, remainingAllowance);
+
       if (uniqueIncoming.length === 0) {
-        setHasMoreItems(Boolean(newToken));
+        // Clear cursor so the next page rotates to a fresh brand/query instead of looping
+        setNextPageToken(null);
+        setHasMoreItems(data.hasMore === true && nextPage < 12);
         return;
       }
+
+      setNextPageToken(newToken);
       const nextShown = Array.from(
         new Set([...shownIdsRef.current, ...uniqueIncoming.map((p) => p.id)])
       );
@@ -859,7 +903,9 @@ export default function DiscoveryApp({
         setBatchTotal((bt) => bt + fresh.length);
         return [...prev, ...fresh];
       });
-      setHasMoreItems(data.hasMore !== false || Boolean(newToken));
+      setHasMoreItems(
+        nextShown.length < MAX_DAILY_DECK && (data.hasMore !== false || Boolean(newToken))
+      );
       if (typeof data.totalCatalog === "number") {
         setTotalCatalog(data.totalCatalog);
       }
@@ -1059,20 +1105,23 @@ export default function DiscoveryApp({
       const tag = (document.activeElement as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
 
-      if (e.key === "ArrowRight" && activeCard) {
+      if (e.key === "ArrowRight" && activeCard && !pendingPassCard) {
         e.preventDefault();
         commitSwipe("like");
-      } else if (e.key === "ArrowLeft" && activeCard) {
+      } else if (e.key === "ArrowLeft" && activeCard && !pendingPassCard) {
         e.preventDefault();
-        commitSwipe("pass");
-      } else if ((e.key === "z" || e.key === "Z" || e.key === "Backspace") && canUndo) {
+        initiatePass();
+      } else if (e.key === "Escape" && pendingPassCard) {
+        e.preventDefault();
+        setPendingPassCard(null);
+      } else if ((e.key === "z" || e.key === "Z" || e.key === "Backspace") && canUndo && !pendingPassCard) {
         e.preventDefault();
         handleUndo();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeCard, canUndo, commitSwipe, handleUndo]);
+  }, [activeCard, canUndo, commitSwipe, handleUndo, initiatePass, pendingPassCard]);
 
   // iPhone Safari native touch tracking (non-passive touchmove prevents scroll hijack mid-swipe)
   useEffect(() => {
@@ -1120,7 +1169,7 @@ export default function DiscoveryApp({
       if (dx >= 76) {
         commitSwipe("like");
       } else if (dx <= -76) {
-        commitSwipe("pass");
+        initiatePass();
       } else {
         setDragDx(0);
       }
@@ -1137,7 +1186,7 @@ export default function DiscoveryApp({
       el.removeEventListener("touchend", onTouchEnd);
       el.removeEventListener("touchcancel", onTouchEnd);
     };
-  }, [activeCard, commitSwipe, isBusy]);
+  }, [activeCard, commitSwipe, initiatePass, isBusy]);
 
   const onPointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (e.pointerType === "touch") return; // handled by non-passive Safari touch listeners above
@@ -1181,7 +1230,7 @@ export default function DiscoveryApp({
     if (dx >= 82) {
       commitSwipe("like");
     } else if (dx <= -82) {
-      commitSwipe("pass");
+      initiatePass();
     } else {
       setDragDx(0);
     }
@@ -1230,8 +1279,9 @@ export default function DiscoveryApp({
               <Link
                 href="/saved"
                 className={`saved-box ${savedCount > 0 ? "has-likes" : ""} ${savedPulse ? "is-pulsing" : ""}`}
+                aria-label={`Saved liked items (${savedCount})`}
               >
-                SAVED {savedCount}
+                ♥ SAVED {savedCount}
               </Link>
               <div className="account-menu-wrap">
                 <button
@@ -1641,7 +1691,7 @@ export default function DiscoveryApp({
                   type="button"
                   className="dressvo-btn dressvo-btn--outline"
                   disabled={isBusy}
-                  onClick={() => commitSwipe("pass")}
+                  onClick={initiatePass}
                   aria-label={lookSession ? "Pass and show another option" : "Pass on this clothing piece"}
                 >
                   <span aria-hidden="true">×</span> PASS
@@ -1657,6 +1707,21 @@ export default function DiscoveryApp({
                 </button>
               </div>
             </>
+          ) : reachedDailyCap ? (
+            <section className="summary-view" aria-label="Daily deck complete">
+              <div className="summary-head">
+                <p className="section-num">({MAX_DAILY_DECK} / {MAX_DAILY_DECK} SWIPED)</p>
+                <h2 className="summary-heading">ALL CAUGHT UP.</h2>
+                <p className="summary-copy">
+                  You&apos;re all caught up for today. Check back tomorrow for a fresh deck.
+                </p>
+              </div>
+              <div className="summary-controls" style={{ gridTemplateColumns: "1fr" }}>
+                <Link href="/saved" className="dressvo-btn dressvo-btn--solid">
+                  ♥ VIEW SAVED ({savedCount})
+                </Link>
+              </div>
+            </section>
           ) : lookSession ? (
             /* Shop a Look End Summary inside Discover */
             <section className="summary-view" aria-label="Look summary">
@@ -2228,6 +2293,108 @@ export default function DiscoveryApp({
           )}
         </div>
       </section>
+
+      {/* "Why did you pass?" Nuanced Feedback Modal */}
+      {pendingPassCard && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pass-reason-heading"
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 80,
+            background: "rgba(18, 21, 28, 0.56)",
+            display: "grid",
+            placeItems: "center",
+            padding: 16,
+          }}
+          onClick={() => setPendingPassCard(null)}
+        >
+          <div
+            style={{
+              width: "100%",
+              maxWidth: 360,
+              background: "#ffffff",
+              border: "1.5px solid var(--ink, #12151c)",
+              padding: 18,
+              display: "grid",
+              gap: 10,
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+              }}
+            >
+              <span className="section-num">TEACH DRESSVO</span>
+              <button
+                type="button"
+                className="filter-clear-btn"
+                onClick={() => setPendingPassCard(null)}
+                aria-label="Cancel pass"
+              >
+                × CANCEL
+              </button>
+            </div>
+            <h2
+              id="pass-reason-heading"
+              style={{
+                margin: 0,
+                fontSize: 17,
+                fontWeight: 700,
+                letterSpacing: "0.02em",
+                color: "var(--ink, #12151c)",
+              }}
+            >
+              Why did you pass?
+            </h2>
+            <p style={{ margin: 0, fontSize: 12, opacity: 0.7 }}>
+              {pendingPassCard.brand} · {pendingPassCard.name}
+            </p>
+            <div style={{ display: "grid", gap: 8, marginTop: 4 }}>
+              {PASS_REASON_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => handleSelectPassReason(opt.value)}
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "flex-start",
+                    gap: 2,
+                    padding: "10px 12px",
+                    border: "1px solid var(--line, rgba(18,21,28,0.22))",
+                    background: "#ffffff",
+                    color: "var(--ink, #12151c)",
+                    cursor: "pointer",
+                    textAlign: "left",
+                    fontFamily: "inherit",
+                  }}
+                >
+                  <span style={{ fontWeight: 700, fontSize: 13 }}>{opt.label}</span>
+                  <span style={{ fontSize: 11, opacity: 0.65 }}>{opt.hint}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <p
+        style={{
+          margin: "8px 0 0",
+          textAlign: "center",
+          fontSize: 10.5,
+          opacity: 0.65,
+          letterSpacing: "0.01em",
+        }}
+      >
+        DRESSVO may earn a commission when you buy through our links.
+      </p>
 
       <footer className="bottom-note">
         <span>

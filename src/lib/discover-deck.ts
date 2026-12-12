@@ -6,8 +6,9 @@ import {
   isVerificationFresh,
   verifyExistingProductsLive,
 } from "./live-discovery";
+import { isAllowedDefaultApparel } from "./products/apparel-filter";
 import { isImageDisplayable } from "./products/image-permission";
-import { rankUnseenProducts } from "./ranking";
+import { interleaveBrands, rankUnseenProducts } from "./ranking";
 import { resolveRetailerSizeMatch } from "./size-charts";
 import { createDefaultSourceRegistry, normalizedToProduct } from "./sources";
 import {
@@ -192,9 +193,10 @@ export async function buildDiscoverDeck(params: {
   let catalogItemsVerified = 0;
   let nextPageToken: string | null = null;
 
-  const activeColors = broadenColors ? [] : taste.boardSummary.color;
+  const activeColors = broadenColors ? [] : (taste.boardSummary?.color ?? []);
+  const boardStyles = Array.isArray(taste.boardSummary?.style) ? taste.boardSummary.style : [];
 
-  // Check current eligible Tier 1 (brand) + overall displayable unseen pool before live network search
+  // Check current eligible Tier 1 (brand) + overall displayable unseen apparel pool before live network search
   const swipedIds = new Set(swipes.map((s) => s.productId));
   const preDisplayableUnseen = workingProducts.filter(
     (p) =>
@@ -202,6 +204,7 @@ export async function buildDiscoverDeck(params: {
       p.shipsToUs &&
       !swipedIds.has(p.id) &&
       !excludeSet.has(p.id) &&
+      isAllowedDefaultApparel(p) &&
       isImageDisplayable(p.imagePermission, p.imageUrl) &&
       passesSize(p)
   );
@@ -301,18 +304,19 @@ export async function buildDiscoverDeck(params: {
     }
   }
 
-  // Detailed candidate pool funnel logging (Requirement E)
+  // Detailed candidate pool funnel logging (Requirement E + apparel-only exclusion)
   const beforeFiltering = initialProducts.filter(
     (p) => p.active && p.shipsToUs && !swipedIds.has(p.id) && !excludeSet.has(p.id)
   );
   const allUnseenMerged = workingProducts.filter(
     (p) => p.active && p.shipsToUs && !swipedIds.has(p.id) && !excludeSet.has(p.id)
   );
-  const afterDisplayableFilter = allUnseenMerged.filter((p) =>
+  const afterApparelFilter = allUnseenMerged.filter((p) => isAllowedDefaultApparel(p));
+  const afterDisplayableFilter = afterApparelFilter.filter((p) =>
     isImageDisplayable(p.imagePermission, p.imageUrl)
   );
   const displayablePool =
-    afterDisplayableFilter.length > 0 ? afterDisplayableFilter : allUnseenMerged;
+    afterDisplayableFilter.length > 0 ? afterDisplayableFilter : afterApparelFilter;
   const afterBudgetFilter = displayablePool.filter(passesBudget);
   const afterSizeFilter = afterBudgetFilter.filter(passesSize);
   const afterBrandFilter =
@@ -323,8 +327,8 @@ export async function buildDiscoverDeck(params: {
   console.info(
     `[discover-funnel] user=${userId} page=${page} hasToken=${Boolean(pageToken)} ` +
       `beforeFiltering=${beforeFiltering.length} mergedUnseen=${allUnseenMerged.length} ` +
-      `afterDisplayableImage=${afterDisplayableFilter.length} afterBudget=${afterBudgetFilter.length} ` +
-      `afterSize=${afterSizeFilter.length} afterBrand=${afterBrandFilter.length} ` +
+      `afterApparelOnly=${afterApparelFilter.length} afterDisplayableImage=${afterDisplayableFilter.length} ` +
+      `afterBudget=${afterBudgetFilter.length} afterSize=${afterSizeFilter.length} afterBrand=${afterBrandFilter.length} ` +
       `brands=[${Array.from(favoredBrandSet).join(",")}] sizes=[${effectiveClothingSizes.join(",")}] ` +
       `budget=${minBudgetCents ?? 0}..${maxBudgetCents ?? "inf"} sourcesOk=[${sourcesQueried.join(",")}]`
   );
@@ -375,8 +379,9 @@ export async function buildDiscoverDeck(params: {
   }
 
   // Tier 2: Vibe Match (Gemini style tags + Size + Budget, expanded to other brands)
+  // Safely skipped when user skipped Step 1 photo upload (boardStyles is empty)
   let tier2Count = 0;
-  if (deck.length < FINITE_DECK_SIZE && taste.boardSummary.style.length > 0) {
+  if (deck.length < FINITE_DECK_SIZE && boardStyles.length > 0) {
     const tier2 = rankUnseenProducts({
       products: afterSizeFilter,
       swipes,
@@ -386,7 +391,7 @@ export async function buildDiscoverDeck(params: {
       maxBudgetCents,
       requiredSizes: effectiveClothingSizes,
       shoeSize: taste.shoeSize || undefined,
-      preferredStyles: taste.boardSummary.style,
+      preferredStyles: boardStyles,
       preferredColors: [],
       preferFastDelivery: Boolean(taste.preferFastDelivery),
       activeSeason,
@@ -428,27 +433,29 @@ export async function buildDiscoverDeck(params: {
     }
   }
 
+  const interleavedDeck = interleaveBrands(deck);
+
   console.info(
     `[discover-tiers] user=${userId} page=${page} tier1Brand=${tier1Count} tier2Vibe=${tier2Count} ` +
-      `tier3SizeBudget=${tier3Count} finalDeck=${deck.length} nextPageToken=${Boolean(nextPageToken)}`
+      `tier3SizeBudget=${tier3Count} finalDeck=${interleavedDeck.length} nextPageToken=${Boolean(nextPageToken)}`
   );
 
   const hasMore =
     Boolean(nextPageToken) ||
-    afterSizeFilter.length > deck.length ||
-    (favoredBrandSet.size > 0 && page < favoredBrandSet.size + 4);
+    afterSizeFilter.length > interleavedDeck.length ||
+    (favoredBrandSet.size > 0 && page < favoredBrandSet.size + 6);
 
   const emptyReason =
-    deck.length === 0
+    interleavedDeck.length === 0
       ? buildEmptyReason({ allUnseen: allUnseenMerged, taste, excludeCount: excludeSet.size })
       : null;
 
   const savedItems = await listSavedProducts(userId);
-  const savedCount = swipes.filter((s) => s.decision === "like").length;
+  const savedCount = savedItems.length;
   const lastDecision = swipes.length > 0 ? swipes[swipes.length - 1] : null;
 
   return {
-    deck,
+    deck: interleavedDeck,
     mode,
     totalCatalog: workingProducts.length,
     savedCount,

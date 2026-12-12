@@ -724,7 +724,7 @@ export async function listUserSwipes(userId: string): Promise<SwipeDecision[]> {
   if (isNeonConfigured()) {
     const pool = getPgPool();
     const res = await pool.query(
-      `SELECT id, user_id, product_id, decision, client_request_id, created_at, updated_at
+      `SELECT id, user_id, product_id, decision, pass_reason, client_request_id, created_at, updated_at
        FROM swipe_decisions
        WHERE user_id = $1
        ORDER BY created_at ASC, id ASC`,
@@ -735,6 +735,7 @@ export async function listUserSwipes(userId: string): Promise<SwipeDecision[]> {
       userId: r.user_id,
       productId: r.product_id,
       decision: r.decision as DecisionType,
+      passReason: (r.pass_reason as SwipeDecision["passReason"]) ?? null,
       clientRequestId: r.client_request_id ?? undefined,
       createdAt: new Date(r.created_at).toISOString(),
       updatedAt: new Date(r.updated_at).toISOString(),
@@ -751,21 +752,41 @@ export async function recordSwipeDecision(params: {
   userId: string;
   productId: string;
   decision: DecisionType;
+  passReason?: SwipeDecision["passReason"];
   clientRequestId?: string;
 }): Promise<{ swipe: SwipeDecision; deduplicated: boolean }> {
   const now = new Date().toISOString();
+  const passReason = params.decision === "pass" ? (params.passReason ?? null) : null;
 
   if (isNeonConfigured()) {
     const pool = getPgPool();
+
+    const syncLikedItems = async (decision: DecisionType) => {
+      if (decision === "like") {
+        await pool.query(
+          `INSERT INTO liked_items (id, user_id, product_id, created_at)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (user_id, product_id) DO NOTHING`,
+          [`lik_${crypto.randomUUID()}`, params.userId, params.productId, now]
+        );
+      } else {
+        await pool.query(
+          `DELETE FROM liked_items WHERE user_id = $1 AND product_id = $2`,
+          [params.userId, params.productId]
+        );
+      }
+    };
+
     const existing = await pool.query(
-      `SELECT id, user_id, product_id, decision, client_request_id, created_at, updated_at
+      `SELECT id, user_id, product_id, decision, pass_reason, client_request_id, created_at, updated_at
        FROM swipe_decisions
        WHERE user_id = $1 AND product_id = $2`,
       [params.userId, params.productId]
     );
     if (existing.rowCount && existing.rowCount > 0) {
       const row = existing.rows[0];
-      if (row.decision === params.decision) {
+      if (row.decision === params.decision && (row.pass_reason ?? null) === passReason) {
+        await syncLikedItems(params.decision);
         return {
           deduplicated: true,
           swipe: {
@@ -773,6 +794,7 @@ export async function recordSwipeDecision(params: {
             userId: row.user_id,
             productId: row.product_id,
             decision: row.decision as DecisionType,
+            passReason: (row.pass_reason as SwipeDecision["passReason"]) ?? null,
             clientRequestId: row.client_request_id ?? undefined,
             createdAt: new Date(row.created_at).toISOString(),
             updatedAt: new Date(row.updated_at).toISOString(),
@@ -781,11 +803,12 @@ export async function recordSwipeDecision(params: {
       }
       const updated = await pool.query(
         `UPDATE swipe_decisions
-         SET decision = $1, client_request_id = $2, updated_at = NOW()
-         WHERE id = $3
-         RETURNING id, user_id, product_id, decision, client_request_id, created_at, updated_at`,
-        [params.decision, params.clientRequestId ?? null, row.id]
+         SET decision = $1, pass_reason = $2, client_request_id = $3, updated_at = NOW()
+         WHERE id = $4
+         RETURNING id, user_id, product_id, decision, pass_reason, client_request_id, created_at, updated_at`,
+        [params.decision, passReason, params.clientRequestId ?? null, row.id]
       );
+      await syncLikedItems(params.decision);
       const r = updated.rows[0];
       return {
         deduplicated: false,
@@ -794,6 +817,7 @@ export async function recordSwipeDecision(params: {
           userId: r.user_id,
           productId: r.product_id,
           decision: r.decision as DecisionType,
+          passReason: (r.pass_reason as SwipeDecision["passReason"]) ?? null,
           clientRequestId: r.client_request_id ?? undefined,
           createdAt: new Date(r.created_at).toISOString(),
           updatedAt: new Date(r.updated_at).toISOString(),
@@ -803,11 +827,12 @@ export async function recordSwipeDecision(params: {
 
     const id = `swp_${crypto.randomUUID()}`;
     const inserted = await pool.query(
-      `INSERT INTO swipe_decisions (id, user_id, product_id, decision, client_request_id, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $6)
-       RETURNING id, user_id, product_id, decision, client_request_id, created_at, updated_at`,
-      [id, params.userId, params.productId, params.decision, params.clientRequestId ?? null, now]
+      `INSERT INTO swipe_decisions (id, user_id, product_id, decision, pass_reason, client_request_id, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
+       RETURNING id, user_id, product_id, decision, pass_reason, client_request_id, created_at, updated_at`,
+      [id, params.userId, params.productId, params.decision, passReason, params.clientRequestId ?? null, now]
     );
+    await syncLikedItems(params.decision);
     const r = inserted.rows[0];
     return {
       deduplicated: false,
@@ -816,6 +841,7 @@ export async function recordSwipeDecision(params: {
         userId: r.user_id,
         productId: r.product_id,
         decision: r.decision as DecisionType,
+        passReason: (r.pass_reason as SwipeDecision["passReason"]) ?? null,
         clientRequestId: r.client_request_id ?? undefined,
         createdAt: new Date(r.created_at).toISOString(),
         updatedAt: new Date(r.updated_at).toISOString(),
@@ -828,10 +854,11 @@ export async function recordSwipeDecision(params: {
     (s) => s.userId === params.userId && s.productId === params.productId
   );
   if (existing) {
-    if (existing.decision === params.decision) {
+    if (existing.decision === params.decision && (existing.passReason ?? null) === passReason) {
       return { swipe: existing, deduplicated: true };
     }
     existing.decision = params.decision;
+    existing.passReason = passReason;
     existing.clientRequestId = params.clientRequestId;
     existing.updatedAt = now;
     writeLocalDb(db);
@@ -843,6 +870,7 @@ export async function recordSwipeDecision(params: {
     userId: params.userId,
     productId: params.productId,
     decision: params.decision,
+    passReason,
     clientRequestId: params.clientRequestId,
     createdAt: now,
     updatedAt: now,
@@ -887,6 +915,12 @@ export async function undoLatestSwipe(params: {
         return { ok: false, reason: "stale", latestDecisionId: latest.id };
       }
       await client.query(`DELETE FROM swipe_decisions WHERE id = $1`, [latest.id]);
+      if (latest.decision === "like") {
+        await client.query(
+          `DELETE FROM liked_items WHERE user_id = $1 AND product_id = $2`,
+          [params.userId, latest.product_id]
+        );
+      }
       await client.query("COMMIT");
       return {
         ok: true,
@@ -927,6 +961,19 @@ export async function undoLatestSwipe(params: {
 }
 
 export async function listSavedProducts(userId: string): Promise<Product[]> {
+  if (isNeonConfigured()) {
+    const pool = getPgPool();
+    const res = await pool.query(
+      `SELECT p.*
+       FROM liked_items l
+       JOIN products p ON p.id = l.product_id
+       WHERE l.user_id = $1
+       ORDER BY l.created_at DESC`,
+      [userId]
+    );
+    return res.rows.map(mapProductRow);
+  }
+
   const swipes = await listUserSwipes(userId);
   const likedIds = swipes
     .filter((s) => s.decision === "like")
@@ -945,8 +992,8 @@ export async function listSavedProducts(userId: string): Promise<Product[]> {
 
 /**
  * Permanently removes a saved (liked) product from the user's Saved list
- * by converting its like decision to pass so it stays removed across sessions
- * and does not resurface as a liked item.
+ * by removing from liked_items and converting its like decision to pass
+ * so it stays removed across sessions and does not resurface as a liked item.
  */
 export async function removeSavedProduct(params: {
   userId: string;
@@ -956,6 +1003,10 @@ export async function removeSavedProduct(params: {
 
   if (isNeonConfigured()) {
     const pool = getPgPool();
+    const delLiked = await pool.query(
+      `DELETE FROM liked_items WHERE user_id = $1 AND product_id = $2 RETURNING id`,
+      [params.userId, params.productId]
+    );
     const res = await pool.query(
       `UPDATE swipe_decisions
        SET decision = 'pass', updated_at = $3
@@ -963,7 +1014,7 @@ export async function removeSavedProduct(params: {
        RETURNING id`,
       [params.userId, params.productId, now]
     );
-    return { removed: (res.rowCount ?? 0) > 0 };
+    return { removed: (delLiked.rowCount ?? 0) > 0 || (res.rowCount ?? 0) > 0 };
   }
 
   const db = readLocalDb();

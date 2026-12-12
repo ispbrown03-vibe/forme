@@ -2,6 +2,13 @@ import type { ImagePermission } from "./products/image-permission";
 
 export type DecisionType = "like" | "pass";
 
+export type PassReason =
+  | "wrong_color"
+  | "wrong_category"
+  | "wrong_fit"
+  | "dislike_brand"
+  | "not_for_me";
+
 export interface Product {
   id: string;
   retailer: string;
@@ -33,6 +40,7 @@ export interface SwipeDecision {
   userId: string;
   productId: string;
   decision: DecisionType;
+  passReason?: PassReason | null;
   clientRequestId?: string;
   createdAt: string;
   updatedAt: string;

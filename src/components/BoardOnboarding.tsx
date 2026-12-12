@@ -19,7 +19,6 @@ interface SelectedPhoto {
 }
 
 type WizardStep = 1 | 2 | 3;
-type BudgetTierId = "under-50" | "50-150" | "150-plus" | "";
 
 const MAX_FILES = 5;
 const MAX_RAW_BYTES = 20 * 1024 * 1024; // Allow large raw iPhone screenshots; compressed to <500KB before upload
@@ -116,36 +115,6 @@ const SHOE_SIZES = [
   "12",
 ];
 
-const BUDGET_TIERS: Array<{
-  id: BudgetTierId;
-  label: string;
-  sublabel: string;
-  minCents: number | null;
-  maxCents: number | null;
-}> = [
-  {
-    id: "under-50",
-    label: "Under $50",
-    sublabel: "Everyday finds",
-    minCents: null,
-    maxCents: 5000,
-  },
-  {
-    id: "50-150",
-    label: "$50–$150",
-    sublabel: "Sweet spot",
-    minCents: 5000,
-    maxCents: 15000,
-  },
-  {
-    id: "150-plus",
-    label: "$150+",
-    sublabel: "Investment pieces",
-    minCents: 15000,
-    maxCents: null,
-  },
-];
-
 const CURATED_BRANDS = [
   "Zara",
   "Anthropologie",
@@ -154,21 +123,6 @@ const CURATED_BRANDS = [
   "Ralph Lauren",
   "Alo Yoga",
 ];
-
-function inferBudgetTier(
-  minCents: number | null | undefined,
-  maxCents: number | null | undefined
-): BudgetTierId {
-  if (maxCents === 5000) return "under-50";
-  if (maxCents === 15000) return "50-150";
-  if (minCents === 15000 && !maxCents) return "150-plus";
-  if (typeof maxCents === "number" && maxCents > 0) {
-    if (maxCents <= 5000) return "under-50";
-    if (maxCents <= 15000) return "50-150";
-    return "150-plus";
-  }
-  return "";
-}
 
 function formatBrandDisplay(brand: string): string {
   const match = CURATED_BRANDS.find(
@@ -219,10 +173,16 @@ export default function BoardOnboarding({
   });
   const [shoeSize, setShoeSize] = useState<string>(initialProfile.shoeSize || "");
 
-  // Step 3: Budget & Brands
-  const [budgetTier, setBudgetTier] = useState<BudgetTierId>(() =>
-    inferBudgetTier(initialProfile.minBudgetCents, initialProfile.maxBudgetCents)
-  );
+  // Step 3: Budget Slider ($0 to $1000+, default $150) & Brands
+  const [budgetDollars, setBudgetDollars] = useState<number>(() => {
+    if (
+      typeof initialProfile.maxBudgetCents === "number" &&
+      initialProfile.maxBudgetCents > 0
+    ) {
+      return Math.min(1000, Math.round(initialProfile.maxBudgetCents / 100));
+    }
+    return 150;
+  });
   const [favoredBrands, setFavoredBrands] = useState<string[]>(() =>
     Array.from(
       new Set(
@@ -393,9 +353,9 @@ export default function BoardOnboarding({
     setSaving(true);
     setError(null);
 
-    const selectedTier = BUDGET_TIERS.find((t) => t.id === budgetTier);
-    const minBudgetCents = selectedTier ? selectedTier.minCents : null;
-    const maxBudgetCents = selectedTier ? selectedTier.maxCents : null;
+    const minBudgetCents = null;
+    const maxBudgetCents =
+      budgetDollars > 0 && budgetDollars < 1000 ? budgetDollars * 100 : null;
 
     try {
       const res = await fetch("/api/onboarding/board", {
@@ -788,85 +748,57 @@ export default function BoardOnboarding({
                     style={{
                       display: "flex",
                       justifyContent: "space-between",
-                      alignItems: "center",
-                    }}
-                  >
-                    <span className="field-label">Budget per item</span>
-                    {budgetTier && (
-                      <button
-                        type="button"
-                        className="filter-clear-btn"
-                        onClick={() => setBudgetTier("")}
-                      >
-                        ANY PRICE
-                      </button>
-                    )}
-                  </div>
-                  <div
-                    role="group"
-                    aria-label="Budget range"
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "repeat(3, 1fr)",
+                      alignItems: "baseline",
                       gap: 8,
                     }}
                   >
-                    {BUDGET_TIERS.map((tier) => {
-                      const active = budgetTier === tier.id;
-                      return (
-                        <button
-                          key={tier.id}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() =>
-                            setBudgetTier(active ? "" : tier.id)
-                          }
-                          style={{
-                            display: "flex",
-                            flexDirection: "column",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            gap: 6,
-                            minHeight: 68,
-                            padding: "12px 6px",
-                            border: active
-                              ? "1.5px solid var(--ink, #12151c)"
-                              : "1px solid var(--line, rgba(18,21,28,0.22))",
-                            background: active ? "var(--ink, #12151c)" : "#ffffff",
-                            color: active ? "#ffffff" : "var(--ink, #12151c)",
-                            cursor: "pointer",
-                            textAlign: "center",
-                            fontFamily: "inherit",
-                            transition: "background 140ms ease, color 140ms ease",
-                          }}
-                        >
-                          <span
-                            style={{
-                              display: "block",
-                              fontWeight: 700,
-                              fontSize: 12,
-                              lineHeight: 1.2,
-                              letterSpacing: "0.04em",
-                              textTransform: "uppercase",
-                            }}
-                          >
-                            {tier.label}
-                          </span>
-                          <span
-                            style={{
-                              display: "block",
-                              fontSize: 9.5,
-                              lineHeight: 1.2,
-                              letterSpacing: "0.03em",
-                              textTransform: "uppercase",
-                              opacity: active ? 0.85 : 0.68,
-                            }}
-                          >
-                            {tier.sublabel}
-                          </span>
-                        </button>
-                      );
-                    })}
+                    <label className="field-label" htmlFor="onboarding-budget-slider">
+                      Max Budget per Item
+                    </label>
+                    <span
+                      style={{
+                        fontWeight: 700,
+                        fontSize: 16,
+                        letterSpacing: "0.02em",
+                        color: "var(--ink, #12151c)",
+                      }}
+                    >
+                      {budgetDollars >= 1000
+                        ? "$1,000+ (No Limit)"
+                        : budgetDollars === 0
+                          ? "Any Price"
+                          : `Up to $${budgetDollars}`}
+                    </span>
+                  </div>
+                  <input
+                    id="onboarding-budget-slider"
+                    type="range"
+                    min={0}
+                    max={1000}
+                    step={10}
+                    value={budgetDollars}
+                    onChange={(e) => setBudgetDollars(Number(e.target.value))}
+                    aria-label="Maximum budget per item in dollars"
+                    style={{
+                      width: "100%",
+                      accentColor: "var(--ink, #12151c)",
+                      cursor: "pointer",
+                      height: 32,
+                    }}
+                  />
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      fontSize: 10.5,
+                      opacity: 0.65,
+                      letterSpacing: "0.04em",
+                    }}
+                  >
+                    <span>$0</span>
+                    <span>$150</span>
+                    <span>$500</span>
+                    <span>$1,000+</span>
                   </div>
                 </div>
 

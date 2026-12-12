@@ -132,11 +132,134 @@ export function isNearDuplicate(a: Product, b: Product): boolean {
   return ratio >= 0.6;
 }
 
+export interface PassPenaltyMaps {
+  color: Record<string, number>;
+  category: Record<string, number>;
+  fit: Record<string, number>;
+  brand: Record<string, number>;
+}
+
+const FIT_SILHOUETTE_TOKENS = new Set([
+  "oversized",
+  "relaxed",
+  "boxy",
+  "slouchy",
+  "loose",
+  "fitted",
+  "slim",
+  "tailored-slim",
+  "straight-leg",
+  "wide-leg",
+  "cropped",
+  "mini",
+  "midi",
+  "maxi",
+  "structured",
+  "draped",
+  "bodycon",
+  "a-line",
+  "high-waisted",
+  "low-rise",
+  "double-breasted",
+]);
+
+/**
+ * Nuanced pass-reason penalties (NO brand muting unless explicitly chosen):
+ * - wrong_color    -> color -50 (brand untouched)
+ * - wrong_category -> category -100 (brand untouched)
+ * - wrong_fit      -> fit/silhouette tags -35 (brand untouched)
+ * - dislike_brand  -> brand -100
+ * - not_for_me     -> color -20 and category -20 (brand untouched)
+ */
+export function buildPassPenalties(
+  swipes: SwipeDecision[],
+  productsById: Map<string, Product>
+): PassPenaltyMaps {
+  const penalties: PassPenaltyMaps = {
+    color: {},
+    category: {},
+    fit: {},
+    brand: {},
+  };
+
+  for (const swipe of swipes) {
+    if (swipe.decision !== "pass") continue;
+    const product = productsById.get(swipe.productId);
+    if (!product) continue;
+
+    const reason = swipe.passReason ?? "not_for_me";
+    const color = product.color.trim().toLowerCase();
+    const category = product.category.trim().toLowerCase();
+    const brand = product.brand.trim().toLowerCase();
+
+    if (reason === "wrong_color") {
+      if (color && color !== "neutral") {
+        penalties.color[color] = (penalties.color[color] ?? 0) - 50;
+      }
+    } else if (reason === "wrong_category") {
+      if (category) {
+        penalties.category[category] = (penalties.category[category] ?? 0) - 100;
+      }
+    } else if (reason === "wrong_fit") {
+      const tags = distinctProductTags(product);
+      for (const t of tags) {
+        if (FIT_SILHOUETTE_TOKENS.has(t)) {
+          penalties.fit[t] = (penalties.fit[t] ?? 0) - 35;
+        }
+      }
+    } else if (reason === "dislike_brand") {
+      if (brand) {
+        penalties.brand[brand] = (penalties.brand[brand] ?? 0) - 100;
+      }
+    } else {
+      // "not_for_me": penalize specific color & category by -20, leave brand alone
+      if (color && color !== "neutral") {
+        penalties.color[color] = (penalties.color[color] ?? 0) - 20;
+      }
+      if (category) {
+        penalties.category[category] = (penalties.category[category] ?? 0) - 20;
+      }
+    }
+  }
+
+  return penalties;
+}
+
+/**
+ * Brand interleaving: guarantees the deck NEVER shows more than 2 items
+ * from the exact same brand in a row whenever another brand is available.
+ */
+export function interleaveBrands<T extends { brand: string }>(items: T[]): T[] {
+  const pool = [...items];
+  const out: T[] = [];
+
+  while (pool.length > 0) {
+    const n = out.length;
+    const prev1 = n >= 1 ? out[n - 1].brand.trim().toLowerCase() : null;
+    const prev2 = n >= 2 ? out[n - 2].brand.trim().toLowerCase() : null;
+
+    let chosenIdx = 0;
+    if (prev1 && prev2 && prev1 === prev2) {
+      // Strictly avoid 3 in a row from the exact same brand
+      const altIdx = pool.findIndex(
+        (c) => c.brand.trim().toLowerCase() !== prev1
+      );
+      if (altIdx !== -1) {
+        chosenIdx = altIdx;
+      }
+    }
+
+    out.push(pool.splice(chosenIdx, 1)[0]);
+  }
+
+  return out;
+}
+
 /**
  * Deterministic tag affinity table:
  * - Initialize each tag from boardTags/preferences at 0..+2
  * - Add +2 for each liked item containing that tag
- * - Subtract 1 for each passed item containing that tag
+ * - Do NOT penalize brand on pass (handled exclusively by dislike_brand in buildPassPenalties)
  * - Clamp combined affinity to [-5, +5]
  */
 export function buildTagAffinities(
@@ -157,32 +280,31 @@ export function buildTagAffinities(
     const product = productsById.get(swipe.productId);
     if (!product) continue;
     const isLike = swipe.decision === "like";
-    const delta = isLike ? 2 : -1;
-    for (const tag of distinctProductTags(product)) {
-      raw[tag] = (raw[tag] ?? 0) + delta;
+    if (isLike) {
+      for (const tag of distinctProductTags(product)) {
+        raw[tag] = (raw[tag] ?? 0) + 2;
+      }
+      const color = product.color.trim().toLowerCase();
+      const category = product.category.trim().toLowerCase();
+      if (color && category) {
+        const comboKey = `combo:${color}::${category}`;
+        raw[comboKey] = (raw[comboKey] ?? 0) + 2.5;
+      }
+      if (category) {
+        const catKey = `cat:${category}`;
+        raw[catKey] = (raw[catKey] ?? 0) + 2.0;
+      }
+      if (/\bblazer\b/i.test(product.name)) {
+        raw["blazer"] = (raw["blazer"] ?? 0) + 2.5;
+      }
+      const brandKey = `brand:${product.brand.trim().toLowerCase()}`;
+      raw[brandKey] = (raw[brandKey] ?? 0) + 0.75;
+    } else {
+      // Pass: gentle tag signal only; NEVER mute/penalize brand here
+      for (const tag of distinctProductTags(product)) {
+        raw[tag] = (raw[tag] ?? 0) - 0.5;
+      }
     }
-
-    // Track color + category combo affinity (e.g. passing 3 red dresses strongly penalizes red dresses)
-    const color = product.color.trim().toLowerCase();
-    const category = product.category.trim().toLowerCase();
-    if (color && category) {
-      const comboKey = `combo:${color}::${category}`;
-      raw[comboKey] = (raw[comboKey] ?? 0) + (isLike ? 2.5 : -2.0);
-    }
-
-    // Track strong category-level signal (e.g. liking a blazer/jacket boosts blazers/jackets)
-    if (category) {
-      const catKey = `cat:${category}`;
-      raw[catKey] = (raw[catKey] ?? 0) + (isLike ? 2.0 : -1.25);
-    }
-
-    // Explicit garment-type boost/penalty (e.g. blazer)
-    if (/\bblazer\b/i.test(product.name)) {
-      raw["blazer"] = (raw["blazer"] ?? 0) + (isLike ? 2.5 : -1.5);
-    }
-
-    const brandKey = `brand:${product.brand.trim().toLowerCase()}`;
-    raw[brandKey] = (raw[brandKey] ?? 0) + (isLike ? 0.75 : -0.5);
   }
 
   const clamped: Record<string, number> = {};
@@ -452,6 +574,7 @@ export function rankUnseenProducts(params: {
 
   const seenIds = new Set(swipes.map((s) => s.productId));
   const affinities = buildTagAffinities(boardTags, swipes, productsById);
+  const passPenalties = buildPassPenalties(swipes, productsById);
   const { exact: exactStyles, expanded: expandedStyles } = expandStyleTokens(preferredStyles);
 
   // Track any tags the user has explicitly liked via swipes so swipe overrides still work
@@ -576,15 +699,21 @@ export function rankUnseenProducts(params: {
     const brandAff = affinities[`brand:${product.brand.trim().toLowerCase()}`] ?? 0;
     const modestBrandBoost = Math.max(-0.35, Math.min(0.35, brandAff * 0.15));
 
-    // Session swipe feedback loop: penalize repeatedly passed color+category combos (e.g. 3 red dresses)
-    // and boost liked categories/garments (e.g. blazers)
+    // Nuanced attribute-level pass penalties (NO brand muting unless dislike_brand)
     const prodColor = product.color.trim().toLowerCase();
     const prodCategory = product.category.trim().toLowerCase();
+    const prodBrand = product.brand.trim().toLowerCase();
+    const colorPenalty = prodColor ? (passPenalties.color[prodColor] ?? 0) : 0;
+    const categoryPenalty = prodCategory ? (passPenalties.category[prodCategory] ?? 0) : 0;
+    const brandPenalty = prodBrand ? (passPenalties.brand[prodBrand] ?? 0) : 0;
+    const fitPenalty = tags.reduce((acc, t) => acc + (passPenalties.fit[t] ?? 0), 0);
+    const nuancedPenalty = colorPenalty + categoryPenalty + brandPenalty + fitPenalty;
+
     const comboAff = prodColor && prodCategory ? (affinities[`combo:${prodColor}::${prodCategory}`] ?? 0) : 0;
     const catAff = prodCategory ? (affinities[`cat:${prodCategory}`] ?? 0) : 0;
     const blazerAff = /\bblazer\b/i.test(product.name) ? (affinities["blazer"] ?? 0) : 0;
     const swipeFeedbackDelta =
-      comboAff * 0.5 + catAff * 0.3 + blazerAff * 0.35;
+      comboAff * 0.5 + catAff * 0.3 + blazerAff * 0.35 + nuancedPenalty;
 
     // Verified 7-day delivery boost ONLY when retailer provides a verified arrival estimate <= 7 days
     const deliveryBoost =
@@ -682,6 +811,9 @@ export function rankUnseenProducts(params: {
     return out;
   };
 
-  const result = [...orderPool(clothingPool), ...orderPool(accessoryPool)];
+  const result = interleaveBrands([
+    ...orderPool(clothingPool),
+    ...orderPool(accessoryPool),
+  ]);
   return typeof limit === "number" && limit > 0 ? result.slice(0, limit) : result;
 }

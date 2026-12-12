@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { normalizeTag } from "@/lib/fixtures";
+import { isAllowedDefaultApparel } from "@/lib/products/apparel-filter";
 import type { NormalizedProduct, ProductSource, SearchParams } from "./types";
 
 const DEFAULT_CHANNEL3_BASE_URL = "https://api.trychannel3.com";
@@ -372,6 +373,27 @@ export function createChannel3Source(opts?: {
             .slice(0, 12)
       );
       const category = extractCategory(p, title);
+      const rawCategoryText =
+        typeof p.category === "string"
+          ? p.category
+          : [
+              p.category?.slug || "",
+              p.category?.title || "",
+              ...(p.category?.path?.map((c) => `${c.slug || ""} ${c.title || ""}`) || []),
+            ].join(" ");
+
+      // Strictly block socks, baby/kids/toddler, sleepwear/pajamas, underwear, and non-apparel
+      if (
+        !isAllowedDefaultApparel({
+          title,
+          category,
+          tags: Array.isArray(p.tags) ? p.tags : [],
+          rawCategoryText,
+        })
+      ) {
+        continue;
+      }
+
       const color = extractColor(p, title);
       const categorySlug =
         typeof rawCategorySlug(p.category) === "string"

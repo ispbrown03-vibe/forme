@@ -15,6 +15,9 @@ import {
 const SwipeSchema = z.object({
   productId: z.string().min(1),
   decision: z.enum(["like", "pass"]),
+  passReason: z
+    .enum(["wrong_color", "wrong_category", "wrong_fit", "dislike_brand", "not_for_me"])
+    .optional(),
   clientRequestId: z.string().max(120).optional(),
 });
 
@@ -49,6 +52,7 @@ export async function POST(request: Request) {
       userId: user.id,
       productId: parsed.data.productId,
       decision: parsed.data.decision,
+      passReason: parsed.data.passReason,
       clientRequestId: parsed.data.clientRequestId,
     });
 

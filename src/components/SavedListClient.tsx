@@ -146,7 +146,7 @@ export default function SavedListClient({
                           title={`Opens ${item.retailer} in a new tab`}
                         >
                           <span>
-                            {formatRetailerHost(item.canonicalUrl, item.retailer)}
+                            Buy at {item.retailer || formatRetailerHost(item.canonicalUrl, item.retailer)}
                           </span>
                           <span aria-hidden="true">↗</span>
                         </a>
@@ -170,6 +170,16 @@ export default function SavedListClient({
                   ← CONTINUE SWIPING
                 </Link>
               </div>
+              <p
+                style={{
+                  margin: "12px 0 0",
+                  textAlign: "center",
+                  fontSize: 11,
+                  opacity: 0.65,
+                }}
+              >
+                DRESSVO may earn a commission when you buy through our links.
+              </p>
             </div>
           )}
         </div>
