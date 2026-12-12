@@ -725,8 +725,36 @@ const VALID_PASS_REASONS = new Set([
   "wrong_category",
   "wrong_style",
   "wrong_fit",
+  "too_expensive",
+  "wrong_season",
   "not_for_me",
 ]);
+
+export const DAILY_SWIPE_LIMIT = 20;
+
+export async function getDailySwipeUsage(userId: string): Promise<{
+  dailySwipesUsed: number;
+  dailySwipeLimit: number;
+  dailyResetAt: string | null;
+}> {
+  const cutoffMs = Date.now() - 24 * 60 * 60 * 1000;
+  const swipes = await listUserSwipes(userId);
+  const recent = swipes.filter((s) => {
+    const t = Date.parse(s.createdAt);
+    return Number.isFinite(t) && t >= cutoffMs;
+  });
+  const dailySwipesUsed = recent.length;
+  const oldestRecent = recent.length > 0 ? recent[0] : null;
+  const dailyResetAt =
+    dailySwipesUsed >= DAILY_SWIPE_LIMIT && oldestRecent
+      ? new Date(Date.parse(oldestRecent.createdAt) + 24 * 60 * 60 * 1000).toISOString()
+      : null;
+  return {
+    dailySwipesUsed,
+    dailySwipeLimit: DAILY_SWIPE_LIMIT,
+    dailyResetAt,
+  };
+}
 
 function parsePassReasons(raw: unknown): SwipeDecision["passReasons"] {
   if (Array.isArray(raw)) {

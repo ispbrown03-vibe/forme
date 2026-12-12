@@ -64,6 +64,9 @@ export default async function DiscoverPage({
         initialEmptyReason={result.emptyReason}
         initialNextPageToken={result.nextPageToken}
         initialHasMore={result.hasMore}
+        initialDailySwipesUsed={result.dailySwipesUsed}
+        initialDailySwipeLimit={result.dailySwipeLimit}
+        initialDailyResetAt={result.dailyResetAt}
         openLookInitially={openLookInitially}
       />
     </div>

@@ -138,6 +138,16 @@ export interface PassPenaltyMaps {
   category: Record<string, number>;
   style: Record<string, number>;
   fit: Record<string, number>;
+  priceBracket: Record<string, number>;
+  seasonOccasion: Record<string, number>;
+}
+
+export function priceBracketKey(priceCents: number): string {
+  if (priceCents <= 5000) return "0-50";
+  if (priceCents <= 10000) return "50-100";
+  if (priceCents <= 15000) return "100-150";
+  if (priceCents <= 25000) return "150-250";
+  return "250+";
 }
 
 export interface LikeBoostMaps {
@@ -328,6 +338,8 @@ export function buildPassPenalties(
     category: {},
     style: {},
     fit: {},
+    priceBracket: {},
+    seasonOccasion: {},
   };
 
   for (const swipe of swipes) {
@@ -346,6 +358,7 @@ export function buildPassPenalties(
     const specCat = specificCategoryKey(product);
     const baseCat = product.category.trim().toLowerCase();
     const tags = distinctProductTags(product);
+    const bracket = priceBracketKey(product.priceCents);
 
     for (const reason of reasons) {
       if (reason === "wrong_color") {
@@ -369,6 +382,23 @@ export function buildPassPenalties(
         for (const t of tags) {
           if (FIT_SILHOUETTE_TOKENS.has(t)) {
             penalties.fit[t] = (penalties.fit[t] ?? 0) - 35;
+          }
+        }
+      } else if (reason === "too_expensive") {
+        // -50 penalty to this price bracket (and higher brackets)
+        penalties.priceBracket[bracket] = (penalties.priceBracket[bracket] ?? 0) - 50;
+      } else if (reason === "wrong_season") {
+        // -60 penalty to category + seasonal/occasion tags of this piece
+        if (specCat) {
+          penalties.seasonOccasion[specCat] = (penalties.seasonOccasion[specCat] ?? 0) - 60;
+        }
+        for (const t of tags) {
+          if (
+            ["linen", "summer", "beach", "resort", "evening", "going-out", "cocktail", "athletic", "athleisure", "workwear", "casual", "wool", "fleece", "puffer"].includes(
+              t
+            )
+          ) {
+            penalties.seasonOccasion[t] = (penalties.seasonOccasion[t] ?? 0) - 60;
           }
         }
       } else {
@@ -989,7 +1019,12 @@ export function rankUnseenProducts(params: {
       (prodCategory && prodCategory !== specCat ? (passPenalties.category[prodCategory] ?? 0) : 0);
     const stylePenalty = tags.reduce((acc, t) => acc + (passPenalties.style[t] ?? 0), 0);
     const fitPenalty = tags.reduce((acc, t) => acc + (passPenalties.fit[t] ?? 0), 0);
-    const nuancedPenalty = colorPenalty + categoryPenalty + stylePenalty + fitPenalty;
+    const pricePenalty = passPenalties.priceBracket[priceBracketKey(product.priceCents)] ?? 0;
+    const seasonOccasionPenalty =
+      (specCat ? (passPenalties.seasonOccasion[specCat] ?? 0) : 0) +
+      tags.reduce((acc, t) => acc + (passPenalties.seasonOccasion[t] ?? 0), 0);
+    const nuancedPenalty =
+      colorPenalty + categoryPenalty + stylePenalty + fitPenalty + pricePenalty + seasonOccasionPenalty;
 
     const colorLikeBoost = prodColor ? (likeBoosts.color[prodColor] ?? 0) : 0;
     const catLikeBoost = specCat ? (likeBoosts.category[specCat] ?? 0) : 0;

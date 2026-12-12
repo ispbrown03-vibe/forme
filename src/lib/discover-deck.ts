@@ -22,6 +22,8 @@ import {
 import { resolveRetailerSizeMatch } from "./size-charts";
 import { createDefaultSourceRegistry, normalizedToProduct } from "./sources";
 import {
+  DAILY_SWIPE_LIMIT,
+  getDailySwipeUsage,
   getTasteProfile,
   getUserBetaFeedback,
   listProducts,
@@ -54,6 +56,9 @@ export interface DiscoverDeckResult {
   page: number;
   nextPageToken: string | null;
   hasMore: boolean;
+  dailySwipesUsed: number;
+  dailySwipeLimit: number;
+  dailyResetAt: string | null;
   discoveryMeta: {
     liveSearchRan: boolean;
     storesQueried: string[];
@@ -136,13 +141,53 @@ export async function buildDiscoverDeck(params: {
   const page = typeof rawPage === "number" && Number.isFinite(rawPage) ? Math.max(0, Math.floor(rawPage)) : batchOffset;
   const excludeSet = new Set(excludeIds);
 
-  const [{ products: initialProducts, mode }, swipes, taste, existingFeedback] =
+  const [{ products: initialProducts, mode }, swipes, taste, existingFeedback, dailyUsage] =
     await Promise.all([
       listProducts({ activeOnly: true, usShippingOnly: true }),
       listUserSwipes(userId),
       getTasteProfile(userId),
       getUserBetaFeedback(userId),
+      getDailySwipeUsage(userId),
     ]);
+
+  // 20-Swipe 24-Hour Daily Limit: lock the deck until the 24h window resets
+  if (dailyUsage.dailySwipesUsed >= dailyUsage.dailySwipeLimit) {
+    const savedItems = await listSavedProducts(userId);
+    const lastDecision = swipes.length > 0 ? swipes[swipes.length - 1] : null;
+    return {
+      deck: [],
+      mode,
+      totalCatalog: initialProducts.length,
+      savedCount: savedItems.length,
+      savedItems: savedItems.slice(0, 10),
+      lastDecisionId: lastDecision?.id ?? null,
+      boardStatus: taste.boardStatus,
+      boardSummary: taste.boardSummary,
+      preferredSize: taste.preferredSize,
+      preferredSeason: taste.preferredSeason,
+      preferredColors: taste.boardSummary?.color ?? [],
+      preferFastDelivery: Boolean(taste.preferFastDelivery),
+      activeSeason: taste.preferredSeason || getCurrentSeason(),
+      maxBudgetCents: taste.maxBudgetCents,
+      hasSubmittedFeedback: Boolean(existingFeedback || taste.feedbackDismissedAt),
+      emptyReason: "You're all caught up for today! Come back tomorrow for a fresh deck.",
+      page,
+      nextPageToken: null,
+      hasMore: false,
+      dailySwipesUsed: dailyUsage.dailySwipesUsed,
+      dailySwipeLimit: DAILY_SWIPE_LIMIT,
+      dailyResetAt: dailyUsage.dailyResetAt,
+      discoveryMeta: {
+        liveSearchRan: false,
+        storesQueried: [],
+        sourcesQueried: [],
+        sourcesFailed: [],
+        newProductsVerified: 0,
+        catalogItemsVerified: 0,
+        poolCoverage: poolCoverageReport([]),
+      },
+    };
+  }
 
   const activeSeason = taste.preferredSeason || getCurrentSeason();
   const effectiveClothingSizes =
@@ -390,7 +435,9 @@ export async function buildDiscoverDeck(params: {
   const chosenIds = new Set<string>(excludeSet);
   const coreDeck: Product[] = [];
 
-  // Tier 1: Brand + Size + Budget (strictly respects hard Winter & blockedCategories filters)
+  // Tier 1: Brand + Size + Budget — capped at 4 slots so every 10-card deck mixes in OTHER brands
+  // (breaks the 4-brand loop of Zara/Aritzia/Alo/Lululemon)
+  const tier1Cap = Math.min(4, coreLimit);
   let tier1Count = 0;
   if (favoredBrandSet.size > 0 && afterBrandFilter.length > 0) {
     const tier1 = rankUnseenProducts({
@@ -408,22 +455,31 @@ export async function buildDiscoverDeck(params: {
       activeSeason,
       blockedCategories: blockedCatList,
       excludeIds: chosenIds,
-      limit: coreLimit,
+      limit: tier1Cap,
     });
     for (const item of tier1) {
-      if (coreDeck.length >= coreLimit) break;
+      if (coreDeck.length >= tier1Cap) break;
       chosenIds.add(item.id);
       coreDeck.push(item);
       tier1Count += 1;
     }
   }
 
-  // Tier 2: Vibe Match (Gemini style tags + Size + Budget, expanded to other brands)
+  // Prefer non-favored brands for Tier 2 & Tier 3 first so every batch has genuine brand variety
+  const otherBrandPool = afterHardSeasonAndBlockFilter.filter(
+    (p) => !matchesFavoredBrand(p)
+  );
+  const tier2And3Pool =
+    otherBrandPool.length >= coreLimit - coreDeck.length
+      ? otherBrandPool
+      : afterHardSeasonAndBlockFilter;
+
+  // Tier 2: Vibe Match (Gemini style tags + Size + Budget, expanded to OTHER brands)
   // Skipped when user skipped photo upload OR after 30 swipes (vibeDecay === 0)
   let tier2Count = 0;
   if (coreDeck.length < coreLimit && boardStyles.length > 0 && vibeDecay > 0) {
     const tier2 = rankUnseenProducts({
-      products: afterHardSeasonAndBlockFilter,
+      products: tier2And3Pool,
       swipes,
       boardTags: taste.boardTags,
       includeDresses: true,
@@ -451,8 +507,8 @@ export async function buildDiscoverDeck(params: {
   let tier3Count = 0;
   if (coreDeck.length < coreLimit) {
     const tier3Pool = isColdStart
-      ? diversifyColdStartAesthetics(afterHardSeasonAndBlockFilter)
-      : afterHardSeasonAndBlockFilter;
+      ? diversifyColdStartAesthetics(tier2And3Pool)
+      : tier2And3Pool;
     const tier3 = rankUnseenProducts({
       products: tier3Pool,
       swipes,
@@ -569,6 +625,9 @@ export async function buildDiscoverDeck(params: {
     page,
     nextPageToken,
     hasMore,
+    dailySwipesUsed: dailyUsage.dailySwipesUsed,
+    dailySwipeLimit: dailyUsage.dailySwipeLimit,
+    dailyResetAt: dailyUsage.dailyResetAt,
     discoveryMeta: {
       liveSearchRan,
       storesQueried,

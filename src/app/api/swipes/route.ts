@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { isImageDisplayable } from "@/lib/products/image-permission";
 import { rankUnseenProducts } from "@/lib/ranking";
 import {
+  getDailySwipeUsage,
   getProductById,
   getTasteProfile,
   listProducts,
@@ -17,6 +18,8 @@ const PassReasonEnum = z.enum([
   "wrong_category",
   "wrong_style",
   "wrong_fit",
+  "too_expensive",
+  "wrong_season",
   "not_for_me",
 ]);
 
@@ -103,6 +106,7 @@ export async function POST(request: Request) {
 
     const savedCount = swipes.filter((s) => s.decision === "like").length;
     const latest = swipes.length > 0 ? swipes[swipes.length - 1] : null;
+    const dailyUsage = await getDailySwipeUsage(user.id);
 
     return NextResponse.json({
       swipe,
@@ -112,6 +116,9 @@ export async function POST(request: Request) {
       swipedCount: swipes.length,
       totalCatalog: products.length,
       lastDecisionId: latest?.id ?? null,
+      dailySwipesUsed: dailyUsage.dailySwipesUsed,
+      dailySwipeLimit: dailyUsage.dailySwipeLimit,
+      dailyResetAt: dailyUsage.dailyResetAt,
       deck,
     });
   } catch {

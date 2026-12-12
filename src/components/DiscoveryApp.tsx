@@ -8,13 +8,15 @@ import { ProductImage } from "./ProductImage";
 import { resolveRetailerSizeMatch } from "@/lib/size-charts";
 import type { AuthUser, PassReason, Product, StylistFilters } from "@/lib/types";
 
-const MAX_DAILY_DECK = 60;
+const MAX_DAILY_DECK = 20;
 
 const PASS_REASON_OPTIONS: Array<{ value: PassReason; label: string; hint: string }> = [
   { value: "wrong_color", label: "Wrong Color", hint: "Show less of this color" },
-  { value: "wrong_category", label: "Wrong Category", hint: "Show less of this item type" },
+  { value: "wrong_category", label: "Wrong Category", hint: "Block this category for this session" },
   { value: "wrong_style", label: "Not my style / silhouette", hint: "Adjust aesthetic & silhouette" },
   { value: "wrong_fit", label: "Wrong fit", hint: "Adjust cut & proportions" },
+  { value: "too_expensive", label: "Too Expensive", hint: "Penalize this price bracket" },
+  { value: "wrong_season", label: "Wrong Season / Occasion", hint: "Adjust season & occasion fit" },
   { value: "not_for_me", label: "Just not for me", hint: "Keep brand, refine taste" },
 ];
 
@@ -60,6 +62,9 @@ interface DiscoveryAppProps {
   initialEmptyReason?: string | null;
   initialNextPageToken?: string | null;
   initialHasMore?: boolean;
+  initialDailySwipesUsed?: number;
+  initialDailySwipeLimit?: number;
+  initialDailyResetAt?: string | null;
   openLookInitially?: boolean;
 }
 
@@ -127,6 +132,9 @@ export default function DiscoveryApp({
   initialEmptyReason = null,
   initialNextPageToken = null,
   initialHasMore = true,
+  initialDailySwipesUsed = 0,
+  initialDailySwipeLimit = MAX_DAILY_DECK,
+  initialDailyResetAt = null,
   openLookInitially = false,
 }: DiscoveryAppProps) {
   const router = useRouter();
@@ -140,7 +148,10 @@ export default function DiscoveryApp({
   const swipedIdsRef = useRef<Set<string>>(new Set());
   const blockedCategoriesRef = useRef<string[]>([]);
   const [batchOffset, setBatchOffset] = useState<number>(0);
-  const [swipedInSession, setSwipedInSession] = useState<number>(0);
+  const [swipedInSession, setSwipedInSession] = useState<number>(initialDailySwipesUsed);
+  const [dailySwipeLimit] = useState<number>(initialDailySwipeLimit);
+  const [dailyResetAt, setDailyResetAt] = useState<string | null>(initialDailyResetAt);
+  const [refreshingDeck, setRefreshingDeck] = useState<boolean>(false);
   const [pendingPassCard, setPendingPassCard] = useState<Product | null>(null);
   const [selectedPassReasons, setSelectedPassReasons] = useState<PassReason[]>([]);
   const [nextPageToken, setNextPageToken] = useState<string | null>(initialNextPageToken);
@@ -432,7 +443,7 @@ export default function DiscoveryApp({
     );
   })();
 
-  const reachedDailyCap = Boolean(user && !activeFilters && !lookSession && swipedInSession >= MAX_DAILY_DECK);
+  const reachedDailyCap = Boolean(user && !activeFilters && !lookSession && swipedInSession >= dailySwipeLimit);
   const activeCard = lookSession
     ? currentLookCandidate
     : reachedDailyCap
@@ -444,7 +455,7 @@ export default function DiscoveryApp({
     : activeFilters
       ? deck.length
       : user
-        ? MAX_DAILY_DECK
+        ? dailySwipeLimit
         : initialDeck.length;
 
   const swipedIndex = lookSession
@@ -454,7 +465,7 @@ export default function DiscoveryApp({
       : activeFilters
         ? 1
         : user
-          ? Math.min(MAX_DAILY_DECK, swipedInSession + 1)
+          ? Math.min(dailySwipeLimit, swipedInSession + 1)
           : Math.min(initialDeck.length, guestHistory.length + 1);
 
   const canUndo = lookSession
@@ -699,12 +710,19 @@ export default function DiscoveryApp({
               prev ? prev.filter((p) => p.id !== target.id) : prev
             );
           } else {
-            // Endless feed (capped at 60/day): record swiped ID, increment counter & pop card
+            // 20-swipe 24-hour daily limit: sync count from server & pop swiped card
             swipedIdsRef.current.add(target.id);
             if (!shownIdsRef.current.includes(target.id)) {
               shownIdsRef.current = [...shownIdsRef.current, target.id];
             }
-            setSwipedInSession((c) => c + 1);
+            if (typeof data.dailySwipesUsed === "number") {
+              setSwipedInSession(data.dailySwipesUsed);
+            } else {
+              setSwipedInSession((c) => c + 1);
+            }
+            if (typeof data.dailyResetAt === "string") {
+              setDailyResetAt(data.dailyResetAt);
+            }
             setDeck((prev) => {
               const remaining = prev.filter((p) => p.id !== target.id);
               if (
@@ -877,9 +895,75 @@ export default function DiscoveryApp({
     void commitSwipe("pass", undefined, reasons);
   }, [commitSwipe, pendingPassCard, selectedPassReasons]);
 
-  // Endless feed ("Instagram Reels" feel, capped at 60 items/day): automatically prefetch
-  // the next page of 10 in the background as the user nears the end of the stack (<= 4 left).
-  // Strictly filters out every shown/swiped ID and auto-advances immediately if a page has only seen items.
+  const handleRefreshDeck = useCallback(async () => {
+    if (!user || refreshingDeck || loadingMore || reachedDailyCap) return;
+    setRefreshingDeck(true);
+    setNotice(null);
+    setWriteError(null);
+    setStatusText("REFRESHING DECK...");
+    try {
+      const nextPage = batchOffset + 1;
+      const excludeAll = Array.from(
+        new Set([...shownIdsRef.current, ...Array.from(swipedIdsRef.current)])
+      );
+      const res = await fetch("/api/discover", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          page: nextPage,
+          offset: nextPage,
+          batchOffset: nextPage,
+          pageToken: null,
+          excludeIds: excludeAll,
+          blockedCategories: blockedCategoriesRef.current,
+          forceLiveSearch: true,
+          broadenColors: colorsBroadened,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setNotice(data.error || "Could not refresh deck right now.");
+        setStatusText("SWIPE TO TEACH IT");
+        return;
+      }
+      if (typeof data.dailySwipesUsed === "number") {
+        setSwipedInSession(data.dailySwipesUsed);
+      }
+      if (typeof data.dailyResetAt === "string") {
+        setDailyResetAt(data.dailyResetAt);
+      }
+      const incoming: Product[] = Array.isArray(data.deck) ? data.deck : [];
+      const alreadySwiped = swipedIdsRef.current;
+      const freshDeck = incoming.filter((p) => !alreadySwiped.has(p.id));
+      const newToken =
+        typeof data.nextPageToken === "string" && data.nextPageToken.trim()
+          ? data.nextPageToken.trim()
+          : null;
+      setBatchOffset(nextPage);
+      setNextPageToken(newToken);
+      const nextShown = Array.from(
+        new Set([...shownIdsRef.current, ...freshDeck.map((p) => p.id)])
+      );
+      shownIdsRef.current = nextShown;
+      setShownIds(nextShown);
+      setDeck(freshDeck);
+      setBatchTotal(freshDeck.length);
+      setHasMoreItems(data.hasMore !== false);
+      setEmptyReason(data.emptyReason ?? null);
+      setStatusText(
+        freshDeck.length > 0
+          ? `FRESH DECK · ${freshDeck.length} ITEMS`
+          : "NO MORE MATCHES"
+      );
+    } catch {
+      setNotice("Network error while refreshing deck.");
+      setStatusText("SWIPE TO TEACH IT");
+    } finally {
+      setRefreshingDeck(false);
+    }
+  }, [batchOffset, colorsBroadened, loadingMore, reachedDailyCap, refreshingDeck, user]);
+
+  // Endless feed (within 20-swipe daily limit): prefetch next batch when <= 4 cards remain
   const prefetchNextBatch = useCallback(async () => {
     if (
       !user ||
@@ -1631,7 +1715,31 @@ export default function DiscoveryApp({
             <span className="sq-dot" aria-hidden="true" />{" "}
             {lookSession ? "SHOP A LOOK" : "DRESSVO"}
           </span>
-          <span id="window-status">{statusText}</span>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            {user && !lookSession && !activeFilters && !reachedDailyCap && (
+              <button
+                type="button"
+                onClick={handleRefreshDeck}
+                disabled={refreshingDeck || loadingMore}
+                title="Refresh Deck — fetch a brand new batch of 10 items"
+                aria-label="Refresh Deck"
+                style={{
+                  border: "1px solid var(--line, rgba(18,21,28,0.22))",
+                  background: "transparent",
+                  color: "inherit",
+                  fontSize: 10,
+                  fontWeight: 700,
+                  letterSpacing: "0.05em",
+                  padding: "2px 7px",
+                  cursor: refreshingDeck ? "wait" : "pointer",
+                  fontFamily: "inherit",
+                }}
+              >
+                {refreshingDeck ? "↻ ..." : "↻ REFRESH"}
+              </button>
+            )}
+            <span id="window-status">{statusText}</span>
+          </div>
         </div>
 
         <div className="window-body">
@@ -1791,11 +1899,16 @@ export default function DiscoveryApp({
           ) : reachedDailyCap ? (
             <section className="summary-view" aria-label="Daily deck complete">
               <div className="summary-head">
-                <p className="section-num">({MAX_DAILY_DECK} / {MAX_DAILY_DECK} SWIPED)</p>
+                <p className="section-num">({dailySwipeLimit} / {dailySwipeLimit} DAILY SWIPES)</p>
                 <h2 className="summary-heading">ALL CAUGHT UP.</h2>
                 <p className="summary-copy">
-                  You&apos;re all caught up for today. Check back tomorrow for a fresh deck.
+                  You&apos;re all caught up for today! Come back tomorrow for a fresh deck.
                 </p>
+                {dailyResetAt && (
+                  <p className="field-hint" style={{ marginTop: 6 }}>
+                    Resets at {new Date(dailyResetAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+                  </p>
+                )}
               </div>
               <div className="summary-controls" style={{ gridTemplateColumns: "1fr" }}>
                 <Link href="/saved" className="dressvo-btn dressvo-btn--solid">

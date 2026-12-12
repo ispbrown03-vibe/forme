@@ -7,6 +7,8 @@ export type PassReason =
   | "wrong_category"
   | "wrong_style"
   | "wrong_fit"
+  | "too_expensive"
+  | "wrong_season"
   | "not_for_me";
 
 export interface Product {

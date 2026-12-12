@@ -23,6 +23,8 @@ interface Channel3RawProduct {
   title?: string;
   name?: string;
   description?: string;
+  age?: string;
+  gender?: string;
   brand?: string;
   brand_name?: string;
   brands?: Array<{ id?: string; name?: string }>;
@@ -261,9 +263,10 @@ function buildSearchQuery(params: SearchParams): string {
   const brands = params.taste?.favoredBrands || [];
   const parts: string[] = ["women"];
 
-  // Include selected brand on primary pages; broaden to style-only across all brands on overflow pages
-  if (brands.length > 0 && offset < brands.length * 2) {
-    parts.push(brands[offset % brands.length]);
+  // Alternate between selected brands (even pages) and open multi-brand discovery (odd pages)
+  // so users never get stuck in a 4-brand loop (Zara/Aritzia/Alo/Lululemon).
+  if (brands.length > 0 && offset % 2 === 0 && offset < brands.length * 2) {
+    parts.push(brands[Math.floor(offset / 2) % brands.length]);
   }
   if (styleTokens.length > 0) {
     parts.push(...styleTokens);
@@ -419,10 +422,13 @@ export function createChannel3Source(opts?: {
               ...(p.category?.path?.map((c) => `${c.slug || ""} ${c.title || ""}`) || []),
             ].join(" ");
 
-      // Strictly block socks, baby/kids/toddler, sleepwear/pajamas, underwear, and non-apparel
+      // Global Hard Regex Block: permanently drop baby/infant/toddler/kids/newborn,
+      // socks, sleepwear, pajamas, underwear, and non-apparel across title, description, category, and age
       if (
         !isAllowedDefaultApparel({
           title,
+          description: p.description || "",
+          age: p.age || "",
           category,
           tags: Array.isArray(p.tags) ? p.tags : [],
           rawCategoryText,
