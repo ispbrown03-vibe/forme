@@ -29,13 +29,21 @@ export type SearchParams = {
   existingProducts?: Product[];
   excludeIds?: Set<string>;
   batchOffset?: number;
+  page?: number;
+  pageToken?: string | null;
   styleTags?: string[];
   sizes?: string[];
   maxPriceCents?: number | null;
   limit?: number;
 };
 
+export interface SourceSearchResult {
+  products: NormalizedProduct[];
+  nextPageToken?: string | null;
+}
+
 export interface ProductSource {
   readonly name: string;
   search(params: SearchParams): Promise<NormalizedProduct[]>;
+  searchWithCursor?(params: SearchParams): Promise<SourceSearchResult>;
 }

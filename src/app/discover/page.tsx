@@ -62,6 +62,8 @@ export default async function DiscoverPage({
         initialPreferFastDelivery={result.preferFastDelivery}
         initialHasSubmittedFeedback={result.hasSubmittedFeedback}
         initialEmptyReason={result.emptyReason}
+        initialNextPageToken={result.nextPageToken}
+        initialHasMore={result.hasMore}
         openLookInitially={openLookInitially}
       />
     </div>

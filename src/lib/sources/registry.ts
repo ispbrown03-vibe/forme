@@ -4,6 +4,7 @@ export interface SourceSearchSummary {
   products: NormalizedProduct[];
   succeededSources: string[];
   failedSources: string[];
+  nextPageToken: string | null;
 }
 
 export class SourceRegistry {
@@ -27,22 +28,35 @@ export class SourceRegistry {
 
   async searchAllWithMeta(params: SearchParams): Promise<SourceSearchSummary> {
     if (this.sources.length === 0) {
-      return { products: [], succeededSources: [], failedSources: [] };
+      return {
+        products: [],
+        succeededSources: [],
+        failedSources: [],
+        nextPageToken: null,
+      };
     }
 
     const settled = await Promise.allSettled(
-      this.sources.map((s) => s.search(params))
+      this.sources.map((s) =>
+        s.searchWithCursor
+          ? s.searchWithCursor(params)
+          : s.search(params).then((products) => ({ products, nextPageToken: null }))
+      )
     );
 
     const out: NormalizedProduct[] = [];
     const succeededSources: string[] = [];
     const failedSources: string[] = [];
+    let nextPageToken: string | null = null;
 
     settled.forEach((result, i) => {
       const sourceName = this.sources[i].name;
       if (result.status === "fulfilled") {
         succeededSources.push(sourceName);
-        out.push(...result.value);
+        out.push(...result.value.products);
+        if (result.value.nextPageToken) {
+          nextPageToken = result.value.nextPageToken;
+        }
       } else {
         // One dead or flaky source must never empty the deck.
         failedSources.push(sourceName);
@@ -58,6 +72,7 @@ export class SourceRegistry {
       products: dedupe(out),
       succeededSources,
       failedSources,
+      nextPageToken,
     };
   }
 }

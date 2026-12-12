@@ -40,6 +40,9 @@ export interface DiscoverDeckResult {
   maxBudgetCents: number | null;
   hasSubmittedFeedback: boolean;
   emptyReason: string | null;
+  page: number;
+  nextPageToken: string | null;
+  hasMore: boolean;
   discoveryMeta: {
     liveSearchRan: boolean;
     storesQueried: string[];
@@ -48,6 +51,11 @@ export interface DiscoverDeckResult {
     newProductsVerified: number;
     catalogItemsVerified: number;
     poolCoverage: CoverageReport;
+    tierBreakdown?: {
+      tier1Brand: number;
+      tier2Vibe: number;
+      tier3SizeBudget: number;
+    };
   };
 }
 
@@ -95,6 +103,8 @@ export async function buildDiscoverDeck(params: {
   userId: string;
   excludeIds?: string[];
   batchOffset?: number;
+  page?: number;
+  pageToken?: string | null;
   allowLiveSearch?: boolean;
   forceLiveSearch?: boolean;
   broadenColors?: boolean;
@@ -103,11 +113,14 @@ export async function buildDiscoverDeck(params: {
     userId,
     excludeIds = [],
     batchOffset = 0,
+    page: rawPage,
+    pageToken = null,
     allowLiveSearch = true,
     forceLiveSearch = false,
     broadenColors = false,
   } = params;
 
+  const page = typeof rawPage === "number" && Number.isFinite(rawPage) ? Math.max(0, Math.floor(rawPage)) : batchOffset;
   const excludeSet = new Set(excludeIds);
 
   const [{ products: initialProducts, mode }, swipes, taste, existingFeedback] =
@@ -127,6 +140,9 @@ export async function buildDiscoverDeck(params: {
         : [];
   const minBudgetCents = taste.minBudgetCents ?? null;
   const maxBudgetCents = taste.maxBudgetCents ?? null;
+  const favoredBrandSet = new Set(
+    (taste.favoredBrands || []).map((b) => b.trim().toUpperCase()).filter(Boolean)
+  );
 
   const passesBudget = (p: Product): boolean => {
     if (typeof maxBudgetCents === "number" && maxBudgetCents > 0 && p.priceCents > maxBudgetCents) {
@@ -138,6 +154,35 @@ export async function buildDiscoverDeck(params: {
     return true;
   };
 
+  const passesSize = (p: Product): boolean => {
+    if (p.category.toLowerCase() === "shoes") {
+      const reqShoe = (taste.shoeSize || "").trim().toUpperCase();
+      if (reqShoe && Array.isArray(p.availableSizes) && p.availableSizes.length > 0) {
+        return p.availableSizes.some((s) => s.trim().toUpperCase() === reqShoe);
+      }
+      return true;
+    }
+    if (effectiveClothingSizes.length === 0 || isUnsizedAccessory(p)) return true;
+    if (
+      p.imagePermission === "aggregator" &&
+      (!Array.isArray(p.availableSizes) || p.availableSizes.length === 0)
+    ) {
+      return true;
+    }
+    return effectiveClothingSizes.some((sz) => resolveRetailerSizeMatch(p, sz).matched);
+  };
+
+  const matchesFavoredBrand = (p: Product): boolean => {
+    if (favoredBrandSet.size === 0) return false;
+    const b = p.brand.trim().toUpperCase();
+    const r = p.retailer.trim().toUpperCase();
+    if (favoredBrandSet.has(b) || favoredBrandSet.has(r)) return true;
+    for (const fav of favoredBrandSet) {
+      if (b.includes(fav) || r.includes(fav) || fav.includes(b)) return true;
+    }
+    return false;
+  };
+
   let workingProducts = initialProducts.filter(passesBudget);
   let liveSearchRan = false;
   let storesQueried: string[] = [];
@@ -145,62 +190,47 @@ export async function buildDiscoverDeck(params: {
   let sourcesFailed: string[] = [];
   let newProductsVerified = 0;
   let catalogItemsVerified = 0;
+  let nextPageToken: string | null = null;
 
   const activeColors = broadenColors ? [] : taste.boardSummary.color;
 
-  // Prefer products with licensed displayable images (affiliate_feed, aggregator, owned)
-  const displayableInitial = workingProducts.filter((p) =>
-    isImageDisplayable(p.imagePermission, p.imageUrl)
+  // Check current eligible Tier 1 (brand) + overall displayable unseen pool before live network search
+  const swipedIds = new Set(swipes.map((s) => s.productId));
+  const preDisplayableUnseen = workingProducts.filter(
+    (p) =>
+      p.active &&
+      p.shipsToUs &&
+      !swipedIds.has(p.id) &&
+      !excludeSet.has(p.id) &&
+      isImageDisplayable(p.imagePermission, p.imageUrl) &&
+      passesSize(p)
   );
-  const preRankPool = displayableInitial.length > 0 ? displayableInitial : workingProducts;
-
-  // Check current eligible pool before running any live network requests
-  const preRanked = rankUnseenProducts({
-    products: preRankPool,
-    swipes,
-    boardTags: taste.boardTags,
-    includeDresses: true,
-    minBudgetCents,
-    maxBudgetCents,
-    requiredSizes: effectiveClothingSizes,
-    shoeSize: taste.shoeSize || undefined,
-    preferredStyles: taste.boardSummary.style,
-    preferredColors: activeColors,
-    preferFastDelivery: Boolean(taste.preferFastDelivery),
-    activeSeason,
-    excludeIds: excludeSet,
-    limit: FINITE_DECK_SIZE,
-  });
-
-  const aggregatorInPre = preRanked.filter(
-    (p) => p.imagePermission === "aggregator"
-  ).length;
-  const strongStyleMatches = preRanked.filter((p) => p.score >= 0.6).length;
+  const preBrandMatches =
+    favoredBrandSet.size > 0
+      ? preDisplayableUnseen.filter(matchesFavoredBrand).length
+      : preDisplayableUnseen.length;
 
   const shouldRunLiveDiscovery =
     allowLiveSearch &&
     mode === "live-catalog" &&
     (forceLiveSearch ||
-      batchOffset > 0 ||
-      preRanked.length < FINITE_DECK_SIZE ||
-      aggregatorInPre < 3 ||
-      strongStyleMatches < 6);
+      page > 0 ||
+      Boolean(pageToken) ||
+      preDisplayableUnseen.length < FINITE_DECK_SIZE ||
+      (favoredBrandSet.size > 0 && preBrandMatches < FINITE_DECK_SIZE));
 
   if (shouldRunLiveDiscovery) {
     liveSearchRan = true;
 
-    // 1. In parallel: (a) live-verify stale Neon catalog candidates if size is set,
-    //    and (b) discover & verify live products from Channel3 + Shopify via SourceRegistry.
-    const swipedSet = new Set(swipes.map((s) => s.productId));
     const unseenBudgetCandidates = rankUnseenProducts({
       products: workingProducts,
       swipes,
       boardTags: taste.boardTags,
+      includeDresses: true,
       minBudgetCents,
       maxBudgetCents,
-      preferredStyles: taste.boardSummary.style,
       excludeIds: excludeSet,
-    }).filter((p) => !swipedSet.has(p.id) && !isVerificationFresh(p.sizeVerifiedAt));
+    }).filter((p) => !swipedIds.has(p.id) && !isVerificationFresh(p.sizeVerifiedAt));
 
     const registry = createDefaultSourceRegistry();
 
@@ -213,13 +243,17 @@ export async function buildDiscoverDeck(params: {
         swipes,
         existingProducts: workingProducts,
         excludeIds: excludeSet,
-        batchOffset,
+        batchOffset: page,
+        page,
+        pageToken,
         styleTags: taste.boardSummary.style,
         sizes: effectiveClothingSizes.length > 0 ? effectiveClothingSizes : undefined,
         maxPriceCents: maxBudgetCents,
         limit: 20,
       }),
     ]);
+
+    nextPageToken = sourceSummary.nextPageToken ?? null;
 
     // Strictly enforce budget BEFORE persisting or ranking for both Shopify and Channel3
     const discoveredProducts = sourceSummary.products
@@ -230,7 +264,6 @@ export async function buildDiscoverDeck(params: {
     storesQueried = Array.from(new Set(discoveredProducts.map((p) => p.retailer)));
     catalogItemsVerified = catalogUpdates.length;
 
-    // Persist verified catalog size/price updates + newly discovered products into Neon
     const [, persistedLive] = await Promise.all([
       catalogUpdates.length > 0
         ? updateProductVerification(catalogUpdates)
@@ -242,7 +275,6 @@ export async function buildDiscoverDeck(params: {
 
     newProductsVerified = persistedLive.length;
 
-    // Merge updates in memory so we don't need an extra full DB roundtrip
     if (catalogUpdates.length > 0) {
       const updateMap = new Map(catalogUpdates.map((u) => [u.id, u]));
       workingProducts = workingProducts.map((p) => {
@@ -269,72 +301,146 @@ export async function buildDiscoverDeck(params: {
     }
   }
 
-  // Strictly enforce budget & licensed displayable images BEFORE ranking
-  workingProducts = workingProducts.filter(passesBudget);
-  const displayableProducts = workingProducts.filter((p) =>
-    isImageDisplayable(p.imagePermission, p.imageUrl)
-  );
-  const rankingPool =
-    displayableProducts.length > 0 ? displayableProducts : workingProducts;
-
-  const swipedIds = new Set(swipes.map((s) => s.productId));
-  const allUnseen = rankingPool.filter(
+  // Detailed candidate pool funnel logging (Requirement E)
+  const beforeFiltering = initialProducts.filter(
     (p) => p.active && p.shipsToUs && !swipedIds.has(p.id) && !excludeSet.has(p.id)
   );
+  const allUnseenMerged = workingProducts.filter(
+    (p) => p.active && p.shipsToUs && !swipedIds.has(p.id) && !excludeSet.has(p.id)
+  );
+  const afterDisplayableFilter = allUnseenMerged.filter((p) =>
+    isImageDisplayable(p.imagePermission, p.imageUrl)
+  );
+  const displayablePool =
+    afterDisplayableFilter.length > 0 ? afterDisplayableFilter : allUnseenMerged;
+  const afterBudgetFilter = displayablePool.filter(passesBudget);
+  const afterSizeFilter = afterBudgetFilter.filter(passesSize);
+  const afterBrandFilter =
+    favoredBrandSet.size > 0
+      ? afterSizeFilter.filter(matchesFavoredBrand)
+      : afterSizeFilter;
 
-  // Pre-ranking pool coverage diagnostic (eligible by budget + size before retailer cap)
-  const preRankingCandidates = allUnseen.filter((p) => {
-    if (!passesBudget(p)) return false;
-    if (effectiveClothingSizes.length > 0 && !isUnsizedAccessory(p)) {
-      const isAggregatorNoSizes =
-        p.imagePermission === "aggregator" &&
-        (!Array.isArray(p.availableSizes) || p.availableSizes.length === 0);
-      if (
-        !isAggregatorNoSizes &&
-        !effectiveClothingSizes.some((sz) => resolveRetailerSizeMatch(p, sz).matched)
-      ) {
-        return false;
-      }
-    }
-    return true;
-  });
+  console.info(
+    `[discover-funnel] user=${userId} page=${page} hasToken=${Boolean(pageToken)} ` +
+      `beforeFiltering=${beforeFiltering.length} mergedUnseen=${allUnseenMerged.length} ` +
+      `afterDisplayableImage=${afterDisplayableFilter.length} afterBudget=${afterBudgetFilter.length} ` +
+      `afterSize=${afterSizeFilter.length} afterBrand=${afterBrandFilter.length} ` +
+      `brands=[${Array.from(favoredBrandSet).join(",")}] sizes=[${effectiveClothingSizes.join(",")}] ` +
+      `budget=${minBudgetCents ?? 0}..${maxBudgetCents ?? "inf"} sourcesOk=[${sourcesQueried.join(",")}]`
+  );
 
   const poolCoverage = poolCoverageReport(
-    preRankingCandidates.map((p) => ({
+    afterSizeFilter.map((p) => ({
       retailer: p.retailer,
       size: effectiveClothingSizes.join(",") || null,
       priceCents: p.priceCents,
     }))
   );
 
+  // -------------------------------------------------------------------------
+  // 3-TIER FALLBACK MATCHING SYSTEM (Requirement B)
+  // Always fills up to FINITE_DECK_SIZE (10) unique, unseen, in-budget cards:
+  //   Tier 1: Exact Match (Selected Brand + Size + Budget)
+  //   Tier 2: Vibe Match  (Gemini style/color tags + Size + Budget, any brand)
+  //   Tier 3: Broad Match (Size + Budget only, ranked by taste & swipe feedback)
+  // -------------------------------------------------------------------------
+  const chosenIds = new Set<string>(excludeSet);
+  const deck: Product[] = [];
+
+  // Tier 1: Brand + Size + Budget
+  let tier1Count = 0;
+  if (favoredBrandSet.size > 0 && afterBrandFilter.length > 0) {
+    const tier1 = rankUnseenProducts({
+      products: afterBrandFilter,
+      swipes,
+      boardTags: taste.boardTags,
+      includeDresses: true,
+      minBudgetCents,
+      maxBudgetCents,
+      requiredSizes: effectiveClothingSizes,
+      shoeSize: taste.shoeSize || undefined,
+      preferredStyles: [],
+      preferredColors: [],
+      preferFastDelivery: Boolean(taste.preferFastDelivery),
+      activeSeason,
+      excludeIds: chosenIds,
+      limit: FINITE_DECK_SIZE,
+    });
+    for (const item of tier1) {
+      if (deck.length >= FINITE_DECK_SIZE) break;
+      chosenIds.add(item.id);
+      deck.push(item);
+      tier1Count += 1;
+    }
+  }
+
+  // Tier 2: Vibe Match (Gemini style tags + Size + Budget, expanded to other brands)
+  let tier2Count = 0;
+  if (deck.length < FINITE_DECK_SIZE && taste.boardSummary.style.length > 0) {
+    const tier2 = rankUnseenProducts({
+      products: afterSizeFilter,
+      swipes,
+      boardTags: taste.boardTags,
+      includeDresses: true,
+      minBudgetCents,
+      maxBudgetCents,
+      requiredSizes: effectiveClothingSizes,
+      shoeSize: taste.shoeSize || undefined,
+      preferredStyles: taste.boardSummary.style,
+      preferredColors: [],
+      preferFastDelivery: Boolean(taste.preferFastDelivery),
+      activeSeason,
+      excludeIds: chosenIds,
+      limit: FINITE_DECK_SIZE - deck.length,
+    });
+    for (const item of tier2) {
+      if (deck.length >= FINITE_DECK_SIZE) break;
+      chosenIds.add(item.id);
+      deck.push(item);
+      tier2Count += 1;
+    }
+  }
+
+  // Tier 3: Size + Budget Only (never stops at 3 items or leaves slots empty)
+  let tier3Count = 0;
+  if (deck.length < FINITE_DECK_SIZE) {
+    const tier3 = rankUnseenProducts({
+      products: afterSizeFilter,
+      swipes,
+      boardTags: taste.boardTags,
+      includeDresses: true,
+      minBudgetCents,
+      maxBudgetCents,
+      requiredSizes: effectiveClothingSizes,
+      shoeSize: taste.shoeSize || undefined,
+      preferredStyles: [],
+      preferredColors: [],
+      preferFastDelivery: Boolean(taste.preferFastDelivery),
+      activeSeason,
+      excludeIds: chosenIds,
+      limit: FINITE_DECK_SIZE - deck.length,
+    });
+    for (const item of tier3) {
+      if (deck.length >= FINITE_DECK_SIZE) break;
+      chosenIds.add(item.id);
+      deck.push(item);
+      tier3Count += 1;
+    }
+  }
+
   console.info(
-    `[pool-coverage] user=${userId} size=${effectiveClothingSizes.join(",") || "any"} budget=${maxBudgetCents ?? "none"} ` +
-      `total=${poolCoverage.total} distinctRetailers=${poolCoverage.distinctRetailers}/${poolCoverage.retailersNeededForDeck} ` +
-      `topRetailer=${poolCoverage.topRetailer ?? "none"} (${poolCoverage.topRetailerSharePercent}%) ` +
-      `concentrated=${poolCoverage.isConcentrated}`
+    `[discover-tiers] user=${userId} page=${page} tier1Brand=${tier1Count} tier2Vibe=${tier2Count} ` +
+      `tier3SizeBudget=${tier3Count} finalDeck=${deck.length} nextPageToken=${Boolean(nextPageToken)}`
   );
 
-  // Final deterministic ranking with strict budget, multi-size, shoe size, feedback loop, and <= 10 batch limit
-  const deck = rankUnseenProducts({
-    products: rankingPool,
-    swipes,
-    boardTags: taste.boardTags,
-    includeDresses: true,
-    minBudgetCents,
-    maxBudgetCents,
-    requiredSizes: effectiveClothingSizes,
-    shoeSize: taste.shoeSize || undefined,
-    preferredStyles: taste.boardSummary.style,
-    preferredColors: activeColors,
-    preferFastDelivery: Boolean(taste.preferFastDelivery),
-    activeSeason,
-    excludeIds: excludeSet,
-    limit: FINITE_DECK_SIZE,
-  });
+  const hasMore =
+    Boolean(nextPageToken) ||
+    afterSizeFilter.length > deck.length ||
+    (favoredBrandSet.size > 0 && page < favoredBrandSet.size + 4);
 
   const emptyReason =
     deck.length === 0
-      ? buildEmptyReason({ allUnseen, taste, excludeCount: excludeSet.size })
+      ? buildEmptyReason({ allUnseen: allUnseenMerged, taste, excludeCount: excludeSet.size })
       : null;
 
   const savedItems = await listSavedProducts(userId);
@@ -352,12 +458,15 @@ export async function buildDiscoverDeck(params: {
     boardSummary: taste.boardSummary,
     preferredSize: taste.preferredSize,
     preferredSeason: taste.preferredSeason,
-    preferredColors: taste.boardSummary.color,
+    preferredColors: activeColors,
     preferFastDelivery: Boolean(taste.preferFastDelivery),
     activeSeason,
     maxBudgetCents: taste.maxBudgetCents,
     hasSubmittedFeedback: Boolean(existingFeedback || taste.feedbackDismissedAt),
     emptyReason,
+    page,
+    nextPageToken,
+    hasMore,
     discoveryMeta: {
       liveSearchRan,
       storesQueried,
@@ -366,6 +475,11 @@ export async function buildDiscoverDeck(params: {
       newProductsVerified,
       catalogItemsVerified,
       poolCoverage,
+      tierBreakdown: {
+        tier1Brand: tier1Count,
+        tier2Vibe: tier2Count,
+        tier3SizeBudget: tier3Count,
+      },
     },
   };
 }

@@ -190,7 +190,7 @@ const DISCOVERY_ROTATION_QUERIES = [
 
 function buildSearchQuery(params: SearchParams): string {
   const parts: string[] = [];
-  const offset = params.batchOffset ?? 0;
+  const offset = params.page ?? params.batchOffset ?? 0;
 
   // Use recent liked items to guide subsequent Channel3 queries
   if (params.swipes?.length && params.existingProducts?.length) {
@@ -261,155 +261,175 @@ export function createChannel3Source(opts?: {
     DEFAULT_CHANNEL3_BASE_URL
   ).replace(/\/$/, "");
 
+  const runSearch = async (
+    params: SearchParams
+  ): Promise<{ products: NormalizedProduct[]; nextPageToken: string | null }> => {
+    const query = buildSearchQuery(params);
+    const maxBudgetCents =
+      params.maxPriceCents ?? params.taste?.maxBudgetCents ?? null;
+    const minBudgetCents = params.taste?.minBudgetCents ?? null;
+
+    const priceFilter: Record<string, number> = {};
+    if (typeof maxBudgetCents === "number" && maxBudgetCents > 0) {
+      priceFilter.max_price = Math.floor(maxBudgetCents / 100);
+    }
+    if (typeof minBudgetCents === "number" && minBudgetCents > 0) {
+      priceFilter.min_price = Math.floor(minBudgetCents / 100);
+    }
+
+    const body: Record<string, unknown> = {
+      query,
+      limit: params.limit ?? 20,
+      filters: {
+        availability: ["InStock"],
+        ...(Object.keys(priceFilter).length > 0 ? { price: priceFilter } : {}),
+      },
+    };
+    if (params.pageToken) {
+      body.page_token = params.pageToken;
+    }
+
+    const res = await fetch(`${baseUrl}/v1/search`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": apiKey,
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(8000),
+    });
+
+    if (!res.ok) {
+      throw new Error(`Channel3 HTTP ${res.status}`);
+    }
+
+    const json = (await res.json()) as
+      | Channel3RawProduct[]
+      | {
+          products?: Channel3RawProduct[];
+          results?: Channel3RawProduct[];
+          next_page_token?: string | null;
+        };
+
+    const nextPageToken =
+      !Array.isArray(json) && typeof json.next_page_token === "string"
+        ? json.next_page_token
+        : null;
+
+    const rawList: Channel3RawProduct[] = Array.isArray(json)
+      ? json
+      : Array.isArray(json.products)
+        ? json.products
+        : Array.isArray(json.results)
+          ? json.results
+          : [];
+
+    const out: NormalizedProduct[] = [];
+    for (const p of rawList) {
+      const offer = extractOffer(p);
+      const productUrl =
+        offer?.url || p.affiliate_url || p.url || p.product_url || "";
+      const priceCents = extractPriceCents(p, offer);
+      const title = (p.title || p.name || "").trim();
+      if (!productUrl || !title || priceCents <= 0) continue;
+
+      // Strictly enforce budget limits BEFORE ranking
+      if (
+        typeof maxBudgetCents === "number" &&
+        maxBudgetCents > 0 &&
+        priceCents > maxBudgetCents
+      ) {
+        continue;
+      }
+      if (
+        typeof minBudgetCents === "number" &&
+        minBudgetCents > 0 &&
+        priceCents < minBudgetCents
+      ) {
+        continue;
+      }
+
+      const primaryBrand =
+        p.brands?.[0]?.name || p.brand_name || p.brand || "";
+      const domainLabel = offer?.domain
+        ? offer.domain.replace(/^www\./, "").split(".")[0]
+        : "";
+      const retailer = (
+        primaryBrand ||
+        p.retailer_name ||
+        p.retailer ||
+        p.merchant ||
+        domainLabel ||
+        "Channel3 Partner"
+      ).trim();
+      const brand = (primaryBrand || retailer).trim().toUpperCase();
+      const retailerProductId = String(
+        p.id ??
+          crypto
+            .createHash("sha256")
+            .update(productUrl)
+            .digest("hex")
+            .slice(0, 12)
+      );
+      const category = extractCategory(p, title);
+      const color = extractColor(p, title);
+      const categorySlug =
+        typeof rawCategorySlug(p.category) === "string"
+          ? rawCategorySlug(p.category)
+          : "";
+      const tags = Array.from(
+        new Set(
+          [
+            ...(Array.isArray(p.tags) ? p.tags.map(normalizeTag) : []),
+            category,
+            categorySlug ? normalizeTag(categorySlug) : "",
+            color,
+            ...(title.toLowerCase().includes("blazer") ? ["blazer", "tailored"] : []),
+            ...(Array.isArray(p.materials)
+              ? p.materials.slice(0, 2).map((m) => normalizeTag(m.replace(/\d+%\s*/g, "")))
+              : []),
+          ].filter(Boolean)
+        )
+      );
+      const availabilityStr = String(
+        offer?.availability ?? p.availability ?? "InStock"
+      ).toLowerCase();
+      const inStock = p.in_stock !== false && availabilityStr !== "outofstock";
+      const imageUrl = extractImageUrl(p);
+
+      out.push({
+        id: `channel3:${retailerProductId}`,
+        source: "channel3",
+        retailer,
+        retailerProductId,
+        title: title.toUpperCase(),
+        brand,
+        priceCents,
+        currency: (offer?.price?.currency || p.currency || "USD").toUpperCase(),
+        category,
+        color,
+        tags,
+        sizes: extractSizes(p),
+        imageUrl,
+        // Granted via Channel3 aggregator API terms.
+        imagePermission: "aggregator",
+        productUrl,
+        affiliateUrl: offer?.url ?? p.affiliate_url ?? productUrl,
+        inStock,
+        shipsToUs: true,
+      });
+    }
+
+    return { products: out, nextPageToken };
+  };
+
   return {
     name: "channel3",
     async search(params: SearchParams): Promise<NormalizedProduct[]> {
-      const query = buildSearchQuery(params);
-      const maxBudgetCents =
-        params.maxPriceCents ?? params.taste?.maxBudgetCents ?? null;
-      const minBudgetCents = params.taste?.minBudgetCents ?? null;
-
-      const priceFilter: Record<string, number> = {};
-      if (typeof maxBudgetCents === "number" && maxBudgetCents > 0) {
-        priceFilter.max_price = Math.floor(maxBudgetCents / 100);
-      }
-      if (typeof minBudgetCents === "number" && minBudgetCents > 0) {
-        priceFilter.min_price = Math.floor(minBudgetCents / 100);
-      }
-
-      const body: Record<string, unknown> = {
-        query,
-        limit: params.limit ?? 20,
-        filters: {
-          availability: ["InStock"],
-          ...(Object.keys(priceFilter).length > 0 ? { price: priceFilter } : {}),
-        },
-      };
-
-      const res = await fetch(`${baseUrl}/v1/search`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-api-key": apiKey,
-        },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(8000),
-      });
-
-      if (!res.ok) {
-        throw new Error(`Channel3 HTTP ${res.status}`);
-      }
-
-      const json = (await res.json()) as
-        | Channel3RawProduct[]
-        | { products?: Channel3RawProduct[]; results?: Channel3RawProduct[] };
-
-      const rawList: Channel3RawProduct[] = Array.isArray(json)
-        ? json
-        : Array.isArray(json.products)
-          ? json.products
-          : Array.isArray(json.results)
-            ? json.results
-            : [];
-
-      const out: NormalizedProduct[] = [];
-      for (const p of rawList) {
-        const offer = extractOffer(p);
-        const productUrl =
-          offer?.url || p.affiliate_url || p.url || p.product_url || "";
-        const priceCents = extractPriceCents(p, offer);
-        const title = (p.title || p.name || "").trim();
-        if (!productUrl || !title || priceCents <= 0) continue;
-
-        // Strictly enforce budget limits BEFORE ranking
-        if (
-          typeof maxBudgetCents === "number" &&
-          maxBudgetCents > 0 &&
-          priceCents > maxBudgetCents
-        ) {
-          continue;
-        }
-        if (
-          typeof minBudgetCents === "number" &&
-          minBudgetCents > 0 &&
-          priceCents < minBudgetCents
-        ) {
-          continue;
-        }
-
-        const primaryBrand =
-          p.brands?.[0]?.name || p.brand_name || p.brand || "";
-        const domainLabel = offer?.domain
-          ? offer.domain.replace(/^www\./, "").split(".")[0]
-          : "";
-        const retailer = (
-          primaryBrand ||
-          p.retailer_name ||
-          p.retailer ||
-          p.merchant ||
-          domainLabel ||
-          "Channel3 Partner"
-        ).trim();
-        const brand = (primaryBrand || retailer).trim().toUpperCase();
-        const retailerProductId = String(
-          p.id ??
-            crypto
-              .createHash("sha256")
-              .update(productUrl)
-              .digest("hex")
-              .slice(0, 12)
-        );
-        const category = extractCategory(p, title);
-        const color = extractColor(p, title);
-        const categorySlug =
-          typeof rawCategorySlug(p.category) === "string"
-            ? rawCategorySlug(p.category)
-            : "";
-        const tags = Array.from(
-          new Set(
-            [
-              ...(Array.isArray(p.tags) ? p.tags.map(normalizeTag) : []),
-              category,
-              categorySlug ? normalizeTag(categorySlug) : "",
-              color,
-              ...(title.toLowerCase().includes("blazer") ? ["blazer", "tailored"] : []),
-              ...(Array.isArray(p.materials)
-                ? p.materials.slice(0, 2).map((m) => normalizeTag(m.replace(/\d+%\s*/g, "")))
-                : []),
-            ].filter(Boolean)
-          )
-        );
-        const availabilityStr = String(
-          offer?.availability ?? p.availability ?? "InStock"
-        ).toLowerCase();
-        const inStock = p.in_stock !== false && availabilityStr !== "outofstock";
-        const imageUrl = extractImageUrl(p);
-
-        out.push({
-          id: `channel3:${retailerProductId}`,
-          source: "channel3",
-          retailer,
-          retailerProductId,
-          title: title.toUpperCase(),
-          brand,
-          priceCents,
-          currency: (offer?.price?.currency || p.currency || "USD").toUpperCase(),
-          category,
-          color,
-          tags,
-          sizes: extractSizes(p),
-          imageUrl,
-          // Granted via Channel3 aggregator API terms.
-          imagePermission: "aggregator",
-          productUrl,
-          affiliateUrl: offer?.url ?? p.affiliate_url ?? productUrl,
-          inStock,
-          shipsToUs: true,
-        });
-      }
-
-      return out;
+      const { products } = await runSearch(params);
+      return products;
     },
+    searchWithCursor: runSearch,
   };
 }
 

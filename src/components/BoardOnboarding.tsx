@@ -232,6 +232,7 @@ export default function BoardOnboarding({
       )
     )
   );
+  const [customBrandInput, setCustomBrandInput] = useState<string>("");
 
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -372,8 +373,20 @@ export default function BoardOnboarding({
     setFavoredBrands((prev) =>
       prev.includes(normalized)
         ? prev.filter((b) => b !== normalized)
-        : [...prev, normalized]
+        : [...prev, normalized].slice(0, 30)
     );
+  };
+
+  const addCustomBrand = () => {
+    const entries = customBrandInput
+      .split(/[\n,]+/)
+      .map((b) => b.trim().toUpperCase())
+      .filter(Boolean);
+    if (entries.length === 0) return;
+    setFavoredBrands((prev) =>
+      Array.from(new Set([...prev, ...entries])).slice(0, 30)
+    );
+    setCustomBrandInput("");
   };
 
   const handleFinish = async () => {
@@ -804,23 +817,51 @@ export default function BoardOnboarding({
                         <button
                           key={tier.id}
                           type="button"
-                          className={`tag-chip ${active ? "is-selected" : ""}`}
                           aria-pressed={active}
                           onClick={() =>
                             setBudgetTier(active ? "" : tier.id)
                           }
                           style={{
-                            minHeight: 54,
+                            display: "flex",
                             flexDirection: "column",
+                            alignItems: "center",
                             justifyContent: "center",
-                            gap: 2,
-                            padding: "8px 6px",
+                            gap: 6,
+                            minHeight: 68,
+                            padding: "12px 6px",
+                            border: active
+                              ? "1.5px solid var(--ink, #12151c)"
+                              : "1px solid var(--line, rgba(18,21,28,0.22))",
+                            background: active ? "var(--ink, #12151c)" : "#ffffff",
+                            color: active ? "#ffffff" : "var(--ink, #12151c)",
+                            cursor: "pointer",
+                            textAlign: "center",
+                            fontFamily: "inherit",
+                            transition: "background 140ms ease, color 140ms ease",
                           }}
                         >
-                          <span style={{ fontWeight: 700, fontSize: 12 }}>
+                          <span
+                            style={{
+                              display: "block",
+                              fontWeight: 700,
+                              fontSize: 12,
+                              lineHeight: 1.2,
+                              letterSpacing: "0.04em",
+                              textTransform: "uppercase",
+                            }}
+                          >
                             {tier.label}
                           </span>
-                          <span style={{ fontSize: 9.5, opacity: 0.78 }}>
+                          <span
+                            style={{
+                              display: "block",
+                              fontSize: 9.5,
+                              lineHeight: 1.2,
+                              letterSpacing: "0.03em",
+                              textTransform: "uppercase",
+                              opacity: active ? 0.85 : 0.68,
+                            }}
+                          >
                             {tier.sublabel}
                           </span>
                         </button>
@@ -881,6 +922,41 @@ export default function BoardOnboarding({
                         </button>
                       );
                     })}
+                  </div>
+
+                  {/* Free-text custom brand input */}
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "1fr auto",
+                      gap: 8,
+                      marginTop: 8,
+                    }}
+                  >
+                    <input
+                      id="onboarding-custom-brand"
+                      type="text"
+                      className="dressvo-input"
+                      placeholder="Add any brand (e.g. The Frankie Shop, Acne Studios)"
+                      value={customBrandInput}
+                      onChange={(e) => setCustomBrandInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          addCustomBrand();
+                        }
+                      }}
+                      style={{ minHeight: 44 }}
+                    />
+                    <button
+                      type="button"
+                      className="dressvo-btn dressvo-btn--outline"
+                      onClick={addCustomBrand}
+                      disabled={!customBrandInput.trim()}
+                      style={{ minHeight: 44, padding: "0 16px", whiteSpace: "nowrap" }}
+                    >
+                      ADD
+                    </button>
                   </div>
 
                   {/* Persistent Selected Brands List */}

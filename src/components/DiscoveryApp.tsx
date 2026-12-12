@@ -48,6 +48,8 @@ interface DiscoveryAppProps {
   initialPreferFastDelivery?: boolean;
   initialHasSubmittedFeedback?: boolean;
   initialEmptyReason?: string | null;
+  initialNextPageToken?: string | null;
+  initialHasMore?: boolean;
   openLookInitially?: boolean;
 }
 
@@ -113,6 +115,8 @@ export default function DiscoveryApp({
   initialPreferFastDelivery = false,
   initialHasSubmittedFeedback = false,
   initialEmptyReason = null,
+  initialNextPageToken = null,
+  initialHasMore = true,
   openLookInitially = false,
 }: DiscoveryAppProps) {
   const router = useRouter();
@@ -122,9 +126,11 @@ export default function DiscoveryApp({
   const [shownIds, setShownIds] = useState<string[]>(() =>
     initialDeck.map((p) => p.id)
   );
+  const shownIdsRef = useRef<string[]>(initialDeck.map((p) => p.id));
   const [batchOffset, setBatchOffset] = useState<number>(0);
+  const [nextPageToken, setNextPageToken] = useState<string | null>(initialNextPageToken);
   const [loadingMore, setLoadingMore] = useState<boolean>(false);
-  const [hasMoreItems, setHasMoreItems] = useState<boolean>(true);
+  const [hasMoreItems, setHasMoreItems] = useState<boolean>(initialHasMore);
   const prefetchingRef = useRef<boolean>(false);
   const [savedItems, setSavedItems] = useState<Product[]>(initialSavedItems);
   const [preferredSize, setPreferredSize] = useState<string>(initialPreferredSize);
@@ -173,10 +179,12 @@ export default function DiscoveryApp({
           batchTotal?: number;
           shownIds?: string[];
           batchOffset?: number;
+          nextPageToken?: string | null;
         };
         if (
           saved.profileSig === profileSig &&
           Array.isArray(saved.deck) &&
+          saved.deck.length >= initialDeck.length &&
           saved.deck.length > 0
         ) {
           setDeck(saved.deck);
@@ -184,10 +192,14 @@ export default function DiscoveryApp({
             setBatchTotal(saved.batchTotal);
           }
           if (Array.isArray(saved.shownIds)) {
+            shownIdsRef.current = saved.shownIds;
             setShownIds(saved.shownIds);
           }
           if (typeof saved.batchOffset === "number") {
             setBatchOffset(saved.batchOffset);
+          }
+          if (typeof saved.nextPageToken === "string") {
+            setNextPageToken(saved.nextPageToken);
           }
         }
       }
@@ -782,7 +794,12 @@ export default function DiscoveryApp({
     }
   }, [canUndo, guestHistory, isBusy, lastDecisionId, lookSession, user]);
 
-  // Endless feed ("Instagram Reels" feel): automatically prefetch the next batch of 10
+  // Keep shownIdsRef synced so pagination always excludes every previously shown product
+  useEffect(() => {
+    shownIdsRef.current = shownIds;
+  }, [shownIds]);
+
+  // Endless feed ("Instagram Reels" feel): automatically prefetch the next page of 10
   // in the background as the user nears the end of the current stack (<= 4 cards left).
   const prefetchNextBatch = useCallback(async () => {
     if (
@@ -797,13 +814,16 @@ export default function DiscoveryApp({
     }
     prefetchingRef.current = true;
     try {
-      const nextOffset = batchOffset + 1;
+      const nextPage = batchOffset + 1;
       const res = await fetch("/api/discover", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          excludeIds: shownIds,
-          batchOffset: nextOffset,
+          page: nextPage,
+          offset: nextPage,
+          batchOffset: nextPage,
+          pageToken: nextPageToken,
+          excludeIds: shownIdsRef.current,
           forceLiveSearch: true,
           broadenColors: colorsBroadened,
         }),
@@ -811,24 +831,35 @@ export default function DiscoveryApp({
       if (!res.ok) return;
       const data = await res.json();
       const incoming: Product[] = Array.isArray(data.deck) ? data.deck : [];
-      setBatchOffset(nextOffset);
+      const newToken =
+        typeof data.nextPageToken === "string" && data.nextPageToken.trim()
+          ? data.nextPageToken.trim()
+          : null;
+      setBatchOffset(nextPage);
+      setNextPageToken(newToken);
       if (incoming.length === 0) {
-        setHasMoreItems(false);
+        setHasMoreItems(Boolean(newToken));
         return;
       }
+      const alreadyShown = new Set(shownIdsRef.current);
+      const uniqueIncoming = incoming.filter((p) => !alreadyShown.has(p.id));
+      if (uniqueIncoming.length === 0) {
+        setHasMoreItems(Boolean(newToken));
+        return;
+      }
+      const nextShown = Array.from(
+        new Set([...shownIdsRef.current, ...uniqueIncoming.map((p) => p.id)])
+      );
+      shownIdsRef.current = nextShown;
+      setShownIds(nextShown);
       setDeck((prev) => {
         const existingIds = new Set(prev.map((p) => p.id));
-        const fresh = incoming.filter((p) => !existingIds.has(p.id));
-        if (fresh.length === 0) {
-          setHasMoreItems(false);
-          return prev;
-        }
+        const fresh = uniqueIncoming.filter((p) => !existingIds.has(p.id));
+        if (fresh.length === 0) return prev;
         setBatchTotal((bt) => bt + fresh.length);
         return [...prev, ...fresh];
       });
-      setShownIds((prev) =>
-        Array.from(new Set([...prev, ...incoming.map((p) => p.id)]))
-      );
+      setHasMoreItems(data.hasMore !== false || Boolean(newToken));
       if (typeof data.totalCatalog === "number") {
         setTotalCatalog(data.totalCatalog);
       }
@@ -844,13 +875,13 @@ export default function DiscoveryApp({
     hasMoreItems,
     loadingMore,
     lookSession,
-    shownIds,
+    nextPageToken,
     user,
   ]);
 
   useEffect(() => {
     if (!user || activeFilters || lookSession) return;
-    if (deck.length > 0 && deck.length <= 4 && hasMoreItems) {
+    if (deck.length <= 4 && hasMoreItems) {
       void prefetchNextBatch();
     }
   }, [activeFilters, deck.length, hasMoreItems, lookSession, prefetchNextBatch, user]);
@@ -863,14 +894,17 @@ export default function DiscoveryApp({
       setWriteError(null);
       setStatusText(broaden ? "BROADENING COLORS..." : "FINDING MORE MATCHES...");
       try {
-        const nextOffset = batchOffset + 1;
+        const nextPage = batchOffset + 1;
         const useBroaden = broaden || colorsBroadened;
         const res = await fetch("/api/discover", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            excludeIds: shownIds,
-            batchOffset: nextOffset,
+            page: nextPage,
+            offset: nextPage,
+            batchOffset: nextPage,
+            pageToken: nextPageToken,
+            excludeIds: shownIdsRef.current,
             forceLiveSearch: true,
             broadenColors: useBroaden,
           }),
@@ -886,17 +920,26 @@ export default function DiscoveryApp({
           setHasMoreItems(true);
         }
         const nextDeck: Product[] = Array.isArray(data.deck) ? data.deck : [];
-        setBatchOffset(nextOffset);
+        const newToken =
+          typeof data.nextPageToken === "string" && data.nextPageToken.trim()
+            ? data.nextPageToken.trim()
+            : null;
+        setBatchOffset(nextPage);
+        setNextPageToken(newToken);
+        const alreadyShown = new Set(shownIdsRef.current);
+        const uniqueNext = nextDeck.filter((p) => !alreadyShown.has(p.id));
+        const nextShown = Array.from(
+          new Set([...shownIdsRef.current, ...uniqueNext.map((p) => p.id)])
+        );
+        shownIdsRef.current = nextShown;
+        setShownIds(nextShown);
         setDeck((prev) => {
           const existingIds = new Set(prev.map((p) => p.id));
-          const fresh = nextDeck.filter((p) => !existingIds.has(p.id));
+          const fresh = uniqueNext.filter((p) => !existingIds.has(p.id));
           return [...prev, ...fresh];
         });
-        setBatchTotal((bt) => bt + nextDeck.length);
-        setHasMoreItems(nextDeck.length > 0);
-        setShownIds((prev) =>
-          Array.from(new Set([...prev, ...nextDeck.map((p) => p.id)]))
-        );
+        setBatchTotal((bt) => bt + uniqueNext.length);
+        setHasMoreItems(data.hasMore !== false && (uniqueNext.length > 0 || Boolean(newToken)));
         setTotalCatalog(data.totalCatalog ?? totalCatalog);
         if (Array.isArray(data.savedItems)) {
           setSavedItems(data.savedItems);
@@ -907,8 +950,8 @@ export default function DiscoveryApp({
         );
         setEmptyReason(data.emptyReason ?? null);
         setStatusText(
-          nextDeck.length > 0
-            ? `LOADED ${nextDeck.length} MORE`
+          uniqueNext.length > 0
+            ? `LOADED ${uniqueNext.length} MORE`
             : "NO MORE MATCHES"
         );
       } catch {
@@ -923,8 +966,8 @@ export default function DiscoveryApp({
       colorsBroadened,
       loadingMore,
       maxBudgetCents,
+      nextPageToken,
       preferredSize,
-      shownIds,
       totalCatalog,
       user,
     ]
