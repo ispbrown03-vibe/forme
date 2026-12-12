@@ -257,3 +257,93 @@ test("US shipping enforcement + 10-card retailer mixing across two contrasting p
     );
   }
 });
+
+test("CSV importer defaults image_permission to none and rejects invalid permissions", () => {
+  const withoutPerm = [
+    "retailer,retailer_item_key,canonical_url,brand,name,image_url,price_cents,currency,category,color,tags,active,ships_to_us,shipping_verified_at,price_checked_at,is_demo",
+    "Everlane,ev-001,https://everlane.com/p/1,Everlane,Wool Coat,https://cdn.example.com/1.jpg,24000,USD,coats,black,minimalist|coats,true,true,2026-12-10,2026-12-10,false",
+  ].join("\n");
+  const resDefault = validateCsv(withoutPerm);
+  assert.equal(resDefault.ok, true);
+  assert.equal(resDefault.products[0].imagePermission, "none");
+
+  const withPerm = [
+    "retailer,retailer_item_key,canonical_url,brand,name,image_url,image_permission,price_cents,currency,category,color,tags,active,ships_to_us,shipping_verified_at,price_checked_at,is_demo",
+    "Everlane,ev-002,https://everlane.com/p/2,Everlane,Cashmere Crew,https://cdn.example.com/2.jpg,affiliate_feed,14000,USD,knitwear,cream,minimalist|knitwear,true,true,2026-12-10,2026-12-10,false",
+  ].join("\n");
+  const resAllowed = validateCsv(withPerm);
+  assert.equal(resAllowed.ok, true);
+  assert.equal(resAllowed.products[0].imagePermission, "affiliate_feed");
+
+  const withInvalid = [
+    "retailer,retailer_item_key,canonical_url,brand,name,image_url,image_permission,price_cents,currency,category,color,tags,active,ships_to_us,shipping_verified_at,price_checked_at,is_demo",
+    "Everlane,ev-003,https://everlane.com/p/3,Everlane,Bad Perm,https://cdn.example.com/3.jpg,scraped,14000,USD,knitwear,cream,minimalist,true,true,2026-12-10,2026-12-10,false",
+  ].join("\n");
+  const resInvalid = validateCsv(withInvalid);
+  assert.equal(resInvalid.ok, false);
+});
+
+test("ImagePermission, PoolCoverage, and SourceRegistry unit checks", async () => {
+  const { isImageDisplayable } = await import("../src/lib/products/image-permission.ts");
+  assert.equal(isImageDisplayable("none", "https://cdn.example.com/a.jpg"), false);
+  assert.equal(isImageDisplayable(null, "https://cdn.example.com/a.jpg"), false);
+  assert.equal(isImageDisplayable("affiliate_feed", ""), false);
+  assert.equal(isImageDisplayable("affiliate_feed", "https://cdn.example.com/a.jpg"), true);
+  assert.equal(isImageDisplayable("aggregator", "https://cdn.example.com/a.jpg"), true);
+  assert.equal(isImageDisplayable("owned", "/assets/card-01-vesper-lane.jpg"), true);
+
+  const { poolCoverageReport } = await import("../src/lib/deck/pool-coverage.ts");
+  const report = poolCoverageReport([
+    { retailer: "Nooworks" },
+    { retailer: "Nooworks" },
+    { retailer: "Nooworks" },
+    { retailer: "Everlane" },
+  ]);
+  assert.equal(report.total, 4);
+  assert.equal(report.distinctRetailers, 2);
+  assert.equal(report.topRetailer, "Nooworks");
+  assert.equal(report.topRetailerSharePercent, 75);
+  assert.equal(report.isConcentrated, true);
+  assert.equal(report.retailersNeededForDeck, 5);
+
+  const { SourceRegistry } = await import("../src/lib/sources/registry.ts");
+  const reg = new SourceRegistry()
+    .register({
+      name: "failing-source",
+      async search() {
+        throw new Error("Simulated timeout");
+      },
+    })
+    .register({
+      name: "healthy-source",
+      async search() {
+        const sample = {
+          id: "healthy:1",
+          source: "healthy-source",
+          retailer: "Zara",
+          retailerProductId: "z-100",
+          title: "TAILORED BLAZER",
+          brand: "ZARA",
+          priceCents: 9900,
+          currency: "USD",
+          category: "jackets",
+          color: "black",
+          tags: ["tailored"],
+          sizes: ["M"],
+          imageUrl: "https://cdn.example.com/z.jpg",
+          imagePermission: "aggregator",
+          productUrl: "https://zara.com/p/z-100",
+          affiliateUrl: "https://aff.example.com/z-100",
+          inStock: true,
+          shipsToUs: true,
+        };
+        return [sample, { ...sample }]; // duplicate to test dedupe
+      },
+    });
+
+  const summary = await reg.searchAllWithMeta({});
+  assert.deepEqual(summary.failedSources, ["failing-source"]);
+  assert.deepEqual(summary.succeededSources, ["healthy-source"]);
+  assert.equal(summary.products.length, 1);
+  assert.equal(summary.products[0].retailer, "Zara");
+});

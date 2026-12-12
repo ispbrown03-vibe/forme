@@ -1,3 +1,5 @@
+import type { ImagePermission } from "./products/image-permission";
+
 export type DecisionType = "like" | "pass";
 
 export interface Product {
@@ -8,6 +10,7 @@ export interface Product {
   brand: string;
   name: string;
   imageUrl: string;
+  imagePermission?: ImagePermission;
   priceCents: number;
   currency: string;
   category: string;

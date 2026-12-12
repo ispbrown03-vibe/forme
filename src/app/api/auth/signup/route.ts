@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { hashPassword, issueSessionCookie } from "@/lib/auth";
+import { consumeInviteCode } from "@/lib/auth/invites";
 import { createUser, findUserByEmail, recordAnalyticsEvent } from "@/lib/store";
 
 const SignupSchema = z.object({
@@ -13,14 +14,15 @@ const SignupSchema = z.object({
     .max(128),
 });
 
-function getValidInviteCodes(): Set<string> {
-  const raw = process.env.BETA_INVITE_CODE || "FORME-BETA-2026";
-  return new Set(
-    raw
-      .split(",")
-      .map((c) => c.trim().toUpperCase())
-      .filter(Boolean)
-  );
+function matchesExplicitEnvInvite(code: string): boolean {
+  const raw = (process.env.BETA_INVITE_CODE || "").trim();
+  if (!raw) return false;
+  const normalized = code.trim().toUpperCase();
+  return raw
+    .split(",")
+    .map((c) => c.trim().toUpperCase())
+    .filter(Boolean)
+    .includes(normalized);
 }
 
 export async function POST(request: Request) {
@@ -34,22 +36,25 @@ export async function POST(request: Request) {
       );
     }
 
-    const validCodes = getValidInviteCodes();
-    if (!validCodes.has(parsed.data.inviteCode.trim().toUpperCase())) {
-      return NextResponse.json(
-        {
-          error:
-            "This private friends beta is invite-only. Enter a valid invite code from FORME.",
-        },
-        { status: 403 }
-      );
-    }
-
     const existing = await findUserByEmail(parsed.data.email);
     if (existing) {
       return NextResponse.json(
         { error: "An account with this email already exists. Try signing in instead." },
         { status: 409 }
+      );
+    }
+
+    const consumed =
+      (await consumeInviteCode(parsed.data.inviteCode, parsed.data.email)) ||
+      matchesExplicitEnvInvite(parsed.data.inviteCode);
+
+    if (!consumed) {
+      return NextResponse.json(
+        {
+          error:
+            "Invalid, expired, or already-used invite code. Request a single-use beta invite from FORME.",
+        },
+        { status: 403 }
       );
     }
 

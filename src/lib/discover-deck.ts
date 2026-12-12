@@ -1,13 +1,14 @@
+import { poolCoverageReport, type CoverageReport } from "./deck/pool-coverage";
 import { formatPrice } from "./fixtures";
 import {
   getCurrentSeason,
   isUnsizedAccessory,
   isVerificationFresh,
-  runLiveProductDiscovery,
   verifyExistingProductsLive,
 } from "./live-discovery";
 import { rankUnseenProducts } from "./ranking";
 import { resolveRetailerSizeMatch } from "./size-charts";
+import { createDefaultSourceRegistry, normalizedToProduct } from "./sources";
 import {
   getTasteProfile,
   getUserBetaFeedback,
@@ -41,8 +42,11 @@ export interface DiscoverDeckResult {
   discoveryMeta: {
     liveSearchRan: boolean;
     storesQueried: string[];
+    sourcesQueried: string[];
+    sourcesFailed: string[];
     newProductsVerified: number;
     catalogItemsVerified: number;
+    poolCoverage: CoverageReport;
   };
 }
 
@@ -117,6 +121,8 @@ export async function buildDiscoverDeck(params: {
   let workingProducts = [...initialProducts];
   let liveSearchRan = false;
   let storesQueried: string[] = [];
+  let sourcesQueried: string[] = [];
+  let sourcesFailed: string[] = [];
   let newProductsVerified = 0;
   let catalogItemsVerified = 0;
 
@@ -168,20 +174,29 @@ export async function buildDiscoverDeck(params: {
       excludeIds: excludeSet,
     }).filter((p) => !swipedSet.has(p.id) && !isVerificationFresh(p.sizeVerifiedAt));
 
-    const [catalogUpdates, liveResult] = await Promise.all([
+    const registry = createDefaultSourceRegistry();
+
+    const [catalogUpdates, sourceSummary] = await Promise.all([
       taste.preferredSize
         ? verifyExistingProductsLive(unseenBudgetCandidates, 12)
         : Promise.resolve([]),
-      runLiveProductDiscovery({
+      registry.searchAllWithMeta({
         taste,
         swipes,
         existingProducts: workingProducts,
         excludeIds: excludeSet,
         batchOffset,
+        styleTags: taste.boardSummary.style,
+        sizes: taste.preferredSize ? [taste.preferredSize] : undefined,
+        maxPriceCents: taste.maxBudgetCents,
+        limit: 20,
       }),
     ]);
 
-    storesQueried = liveResult.storesQueried;
+    const discoveredProducts = sourceSummary.products.map(normalizedToProduct);
+    sourcesQueried = sourceSummary.succeededSources;
+    sourcesFailed = sourceSummary.failedSources;
+    storesQueried = Array.from(new Set(discoveredProducts.map((p) => p.retailer)));
     catalogItemsVerified = catalogUpdates.length;
 
     // Persist verified catalog size/price updates + newly discovered products into Neon
@@ -189,8 +204,8 @@ export async function buildDiscoverDeck(params: {
       catalogUpdates.length > 0
         ? updateProductVerification(catalogUpdates)
         : Promise.resolve(),
-      liveResult.discovered.length > 0
-        ? upsertDiscoveredProducts(liveResult.discovered)
+      discoveredProducts.length > 0
+        ? upsertDiscoveredProducts(discoveredProducts)
         : Promise.resolve([]),
     ]);
 
@@ -221,6 +236,37 @@ export async function buildDiscoverDeck(params: {
     }
   }
 
+  const swipedIds = new Set(swipes.map((s) => s.productId));
+  const allUnseen = workingProducts.filter(
+    (p) => p.active && p.shipsToUs && !swipedIds.has(p.id) && !excludeSet.has(p.id)
+  );
+
+  // Pre-ranking pool coverage diagnostic (eligible by budget + size before retailer cap)
+  const preRankingCandidates = allUnseen.filter((p) => {
+    if (typeof taste.maxBudgetCents === "number" && taste.maxBudgetCents > 0 && p.priceCents > taste.maxBudgetCents) {
+      return false;
+    }
+    if (taste.preferredSize && !isUnsizedAccessory(p) && !resolveRetailerSizeMatch(p, taste.preferredSize).matched) {
+      return false;
+    }
+    return true;
+  });
+
+  const poolCoverage = poolCoverageReport(
+    preRankingCandidates.map((p) => ({
+      retailer: p.retailer,
+      size: taste.preferredSize || null,
+      priceCents: p.priceCents,
+    }))
+  );
+
+  console.info(
+    `[pool-coverage] user=${userId} size=${taste.preferredSize || "any"} budget=${taste.maxBudgetCents ?? "none"} ` +
+      `total=${poolCoverage.total} distinctRetailers=${poolCoverage.distinctRetailers}/${poolCoverage.retailersNeededForDeck} ` +
+      `topRetailer=${poolCoverage.topRetailer ?? "none"} (${poolCoverage.topRetailerSharePercent}%) ` +
+      `concentrated=${poolCoverage.isConcentrated}`
+  );
+
   // Final deterministic ranking with strict budget, size (clothing only), color, season, no dresses by default, and <= 10 limit
   const deck = rankUnseenProducts({
     products: workingProducts,
@@ -236,11 +282,6 @@ export async function buildDiscoverDeck(params: {
     excludeIds: excludeSet,
     limit: FINITE_DECK_SIZE,
   });
-
-  const swipedIds = new Set(swipes.map((s) => s.productId));
-  const allUnseen = workingProducts.filter(
-    (p) => p.active && p.shipsToUs && !swipedIds.has(p.id) && !excludeSet.has(p.id)
-  );
 
   const emptyReason =
     deck.length === 0
@@ -271,8 +312,11 @@ export async function buildDiscoverDeck(params: {
     discoveryMeta: {
       liveSearchRan,
       storesQueried,
+      sourcesQueried,
+      sourcesFailed,
       newProductsVerified,
       catalogItemsVerified,
+      poolCoverage,
     },
   };
 }

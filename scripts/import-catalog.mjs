@@ -23,6 +23,19 @@ const REQUIRED_HEADERS = [
   "is_demo",
 ];
 
+const VALID_IMAGE_PERMISSIONS = new Set([
+  "affiliate_feed",
+  "aggregator",
+  "owned",
+  "none",
+]);
+
+function normalizeImagePermission(raw) {
+  const val = String(raw || "").trim().toLowerCase();
+  if (!val) return "none";
+  return VALID_IMAGE_PERMISSIONS.has(val) ? val : null;
+}
+
 function parseArgs(argv) {
   const out = { file: "", dryRun: false };
   for (let i = 0; i < argv.length; i += 1) {
@@ -157,6 +170,14 @@ export function validateCsv(csvText) {
     const shippingVerifiedAt = /^\d{4}-\d{2}-\d{2}$/.test(r.shipping_verified_at || "")
       ? r.shipping_verified_at
       : null;
+    const imagePermission = normalizeImagePermission(r.image_permission);
+    if (!imagePermission) {
+      errors.push({
+        row: rowNum,
+        message: `Invalid image_permission: ${r.image_permission} (must be affiliate_feed, aggregator, owned, or none)`,
+      });
+      continue;
+    }
 
     const id = `prd_${crypto.createHash("sha256").update(dedupeKey).digest("hex").slice(0, 16)}`;
     products.push({
@@ -167,6 +188,7 @@ export function validateCsv(csvText) {
       brand: r.brand.toUpperCase(),
       name: r.name.toUpperCase(),
       imageUrl: r.image_url,
+      imagePermission,
       priceCents,
       currency,
       category,
@@ -225,14 +247,15 @@ export async function runImport({ filePath, dryRun = false, localStorePath }) {
       for (const item of validation.products) {
         const res = await client.query(
           `INSERT INTO products (
-             id, retailer, retailer_item_key, canonical_url, brand, name, image_url,
+             id, retailer, retailer_item_key, canonical_url, brand, name, image_url, image_permission,
              price_cents, currency, category, color, tags, active, ships_to_us, shipping_verified_at, price_checked_at, is_demo, look_label
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15,$16,$17,$18)
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15,$16,$17,$18,$19)
            ON CONFLICT (retailer, retailer_item_key) DO UPDATE SET
              canonical_url = EXCLUDED.canonical_url,
              brand = EXCLUDED.brand,
              name = EXCLUDED.name,
              image_url = EXCLUDED.image_url,
+             image_permission = EXCLUDED.image_permission,
              price_cents = EXCLUDED.price_cents,
              currency = EXCLUDED.currency,
              category = EXCLUDED.category,
@@ -254,6 +277,7 @@ export async function runImport({ filePath, dryRun = false, localStorePath }) {
             item.brand,
             item.name,
             item.imageUrl,
+            item.imagePermission,
             item.priceCents,
             item.currency,
             item.category,

@@ -4,6 +4,7 @@ import path from "node:path";
 import { Pool } from "pg";
 import { isTestAccountEmail } from "./admin";
 import { LOOP01_FIXTURE_PRODUCTS } from "./fixtures";
+import { normalizeImagePermission } from "./products/image-permission";
 import type {
   AuthUser,
   BetaFeedback,
@@ -119,6 +120,7 @@ function mapProductRow(row: Record<string, unknown>): Product {
     brand: String(row.brand),
     name: String(row.name),
     imageUrl: String(row.image_url),
+    imagePermission: normalizeImagePermission(row.image_permission),
     priceCents: Number(row.price_cents),
     currency: String(row.currency),
     category: String(row.category),
@@ -470,14 +472,15 @@ export async function upsertCatalogProductsTransactionally(
       for (const item of items) {
         const res = await client.query(
           `INSERT INTO products (
-             id, retailer, retailer_item_key, canonical_url, brand, name, image_url,
+             id, retailer, retailer_item_key, canonical_url, brand, name, image_url, image_permission,
              price_cents, currency, category, color, tags, active, price_checked_at, is_demo, look_label
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15,$16)
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15,$16,$17)
            ON CONFLICT (retailer, retailer_item_key) DO UPDATE SET
              canonical_url = EXCLUDED.canonical_url,
              brand = EXCLUDED.brand,
              name = EXCLUDED.name,
              image_url = EXCLUDED.image_url,
+             image_permission = EXCLUDED.image_permission,
              price_cents = EXCLUDED.price_cents,
              currency = EXCLUDED.currency,
              category = EXCLUDED.category,
@@ -497,6 +500,7 @@ export async function upsertCatalogProductsTransactionally(
             item.brand,
             item.name,
             item.imageUrl,
+            normalizeImagePermission(item.imagePermission),
             item.priceCents,
             item.currency,
             item.category,
@@ -570,19 +574,23 @@ export async function upsertDiscoveredProducts(
     for (const item of items) {
       const res = await pool.query(
         `INSERT INTO products (
-           id, retailer, retailer_item_key, canonical_url, brand, name, image_url,
+           id, retailer, retailer_item_key, canonical_url, brand, name, image_url, image_permission,
            price_cents, currency, category, color, tags, active,
            ships_to_us, shipping_verified_at, price_checked_at, is_demo, look_label,
            available_sizes, size_verified_at, discovery_source
          ) VALUES (
-           $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,
-           $14,$15,$16,$17,$18,$19::text[],$20,$21
+           $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,
+           $15,$16,$17,$18,$19,$20::text[],$21,$22
          )
          ON CONFLICT (retailer, retailer_item_key) DO UPDATE SET
            canonical_url = EXCLUDED.canonical_url,
            brand = EXCLUDED.brand,
            name = EXCLUDED.name,
            image_url = EXCLUDED.image_url,
+           image_permission = CASE
+             WHEN EXCLUDED.image_permission <> 'none' THEN EXCLUDED.image_permission
+             ELSE products.image_permission
+           END,
            price_cents = EXCLUDED.price_cents,
            currency = EXCLUDED.currency,
            category = EXCLUDED.category,
@@ -608,6 +616,7 @@ export async function upsertDiscoveredProducts(
           item.brand,
           item.name,
           item.imageUrl,
+          normalizeImagePermission(item.imagePermission),
           item.priceCents,
           item.currency,
           item.category,

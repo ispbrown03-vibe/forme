@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { formatPrice, formatRetailerHost, toProxyImageUrl } from "@/lib/fixtures";
+import { formatPrice, formatRetailerHost } from "@/lib/fixtures";
+import { ProductImage } from "./ProductImage";
 import { resolveRetailerSizeMatch } from "@/lib/size-charts";
 import type { AuthUser, Product, StylistFilters } from "@/lib/types";
 
@@ -309,7 +310,6 @@ export default function DiscoveryApp({
   const [exitDir, setExitDir] = useState<"like" | "pass" | null>(null);
   const [savedPulse, setSavedPulse] = useState<boolean>(false);
   const [isBusy, setIsBusy] = useState<boolean>(false);
-  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const [writeError, setWriteError] = useState<{
     message: string;
     productId: string;
@@ -1408,29 +1408,15 @@ export default function DiscoveryApp({
                   aria-label={`${activeCard.brand} ${activeCard.name}`}
                 >
                   <div className="photo-frame">
-                    {brokenImages[activeCard.id] ? (
-                      <div className="image-fallback" role="img" aria-label={activeCard.name}>
-                        <span className="image-fallback-brand">{activeCard.brand}</span>
-                        <span className="image-fallback-note">
-                          {activeCard.name} · Photo unavailable
-                        </span>
-                      </div>
-                    ) : (
-                      <img
-                        key={activeCard.id}
-                        className="card-image"
-                        src={toProxyImageUrl(activeCard.imageUrl)}
-                        alt={`${activeCard.brand} ${activeCard.name}`}
-                        draggable={false}
-                        referrerPolicy="no-referrer"
-                        onError={() =>
-                          setBrokenImages((prev) => ({
-                            ...prev,
-                            [activeCard.id]: true,
-                          }))
-                        }
-                      />
-                    )}
+                    <ProductImage
+                      key={activeCard.id}
+                      className="card-image"
+                      imageUrl={activeCard.imageUrl}
+                      imagePermission={activeCard.imagePermission}
+                      brand={activeCard.brand}
+                      name={activeCard.name}
+                      draggable={false}
+                    />
                     {lookSession ? (
                       <span className="demo-pill">
                         {lookSession.slots[lookSession.slotIndex]?.label.toUpperCase()}
@@ -1781,11 +1767,13 @@ export default function DiscoveryApp({
                 <ul className="saved-list" aria-label="Saved pieces">
                   {savedItems.slice(0, 6).map((card) => (
                     <li key={card.id} className="saved-item">
-                      <img
+                      <ProductImage
                         className="saved-thumb"
-                        src={toProxyImageUrl(card.imageUrl)}
-                        alt={card.name}
-                        referrerPolicy="no-referrer"
+                        imageUrl={card.imageUrl}
+                        imagePermission={card.imagePermission}
+                        brand={card.brand}
+                        name={card.name}
+                        compact
                       />
                       <div className="saved-meta">
                         <div className="saved-top">
@@ -1816,11 +1804,13 @@ export default function DiscoveryApp({
                 <ul className="saved-list">
                   {guestLiked.map((card) => (
                     <li key={card.id} className="saved-item">
-                      <img
+                      <ProductImage
                         className="saved-thumb"
-                        src={toProxyImageUrl(card.imageUrl)}
-                        alt={card.name}
-                        referrerPolicy="no-referrer"
+                        imageUrl={card.imageUrl}
+                        imagePermission={card.imagePermission}
+                        brand={card.brand}
+                        name={card.name}
+                        compact
                       />
                       <div className="saved-meta">
                         <div className="saved-top">

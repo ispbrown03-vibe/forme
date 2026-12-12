@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import React, { useState } from "react";
-import { formatPrice, formatRetailerHost, toProxyImageUrl } from "@/lib/fixtures";
+import { formatPrice, formatRetailerHost } from "@/lib/fixtures";
+import { ProductImage } from "./ProductImage";
 import type { Product } from "@/lib/types";
 
 interface SavedListClientProps {
@@ -111,11 +112,13 @@ export default function SavedListClient({
               <ul className="saved-list">
                 {items.map((item) => (
                   <li key={item.id} className="saved-item">
-                    <img
+                    <ProductImage
                       className="saved-thumb"
-                      src={toProxyImageUrl(item.imageUrl)}
-                      alt={`${item.brand} ${item.name}`}
-                      referrerPolicy="no-referrer"
+                      imageUrl={item.imageUrl}
+                      imagePermission={item.imagePermission}
+                      brand={item.brand}
+                      name={item.name}
+                      compact
                     />
                     <div className="saved-meta">
                       <div className="saved-top">
