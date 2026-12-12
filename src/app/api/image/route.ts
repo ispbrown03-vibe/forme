@@ -17,7 +17,9 @@ function isAllowedImageHost(hostname: string): boolean {
     h === "cdn.shopify.com" ||
     h.endsWith(".shopify.com") ||
     h.endsWith(".myshopify.com") ||
-    h.endsWith(".shopifycdn.com")
+    h.endsWith(".shopifycdn.com") ||
+    h === "cdn.trychannel3.com" ||
+    h.endsWith(".trychannel3.com")
   ) {
     return true;
   }

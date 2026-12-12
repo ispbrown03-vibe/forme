@@ -156,12 +156,33 @@ export function buildTagAffinities(
   for (const swipe of swipes) {
     const product = productsById.get(swipe.productId);
     if (!product) continue;
-    const delta = swipe.decision === "like" ? 2 : -1;
+    const isLike = swipe.decision === "like";
+    const delta = isLike ? 2 : -1;
     for (const tag of distinctProductTags(product)) {
       raw[tag] = (raw[tag] ?? 0) + delta;
     }
+
+    // Track color + category combo affinity (e.g. passing 3 red dresses strongly penalizes red dresses)
+    const color = product.color.trim().toLowerCase();
+    const category = product.category.trim().toLowerCase();
+    if (color && category) {
+      const comboKey = `combo:${color}::${category}`;
+      raw[comboKey] = (raw[comboKey] ?? 0) + (isLike ? 2.5 : -2.0);
+    }
+
+    // Track strong category-level signal (e.g. liking a blazer/jacket boosts blazers/jackets)
+    if (category) {
+      const catKey = `cat:${category}`;
+      raw[catKey] = (raw[catKey] ?? 0) + (isLike ? 2.0 : -1.25);
+    }
+
+    // Explicit garment-type boost/penalty (e.g. blazer)
+    if (/\bblazer\b/i.test(product.name)) {
+      raw["blazer"] = (raw["blazer"] ?? 0) + (isLike ? 2.5 : -1.5);
+    }
+
     const brandKey = `brand:${product.brand.trim().toLowerCase()}`;
-    raw[brandKey] = (raw[brandKey] ?? 0) + (swipe.decision === "like" ? 0.5 : -0.5);
+    raw[brandKey] = (raw[brandKey] ?? 0) + (isLike ? 0.75 : -0.5);
   }
 
   const clamped: Record<string, number> = {};
@@ -378,8 +399,11 @@ export function rankUnseenProducts(params: {
   filters?: StylistFilters | null;
   includeSwipedForSearch?: boolean;
   includeDresses?: boolean;
+  minBudgetCents?: number | null;
   maxBudgetCents?: number | null;
   requiredSize?: string;
+  requiredSizes?: string[];
+  shoeSize?: string;
   preferredStyles?: string[];
   preferredColors?: string[];
   preferFastDelivery?: boolean;
@@ -394,8 +418,11 @@ export function rankUnseenProducts(params: {
     filters,
     includeSwipedForSearch = false,
     includeDresses = Boolean(filters),
+    minBudgetCents,
     maxBudgetCents,
     requiredSize,
+    requiredSizes,
+    shoeSize,
     preferredStyles = [],
     preferredColors = [],
     preferFastDelivery = false,
@@ -403,6 +430,18 @@ export function rankUnseenProducts(params: {
     excludeIds,
     limit,
   } = params;
+
+  const effectiveClothingSizes = Array.from(
+    new Set(
+      [
+        ...(Array.isArray(requiredSizes) ? requiredSizes : []),
+        ...(requiredSize ? [requiredSize] : []),
+      ]
+        .map((s) => s.trim().toUpperCase())
+        .filter(Boolean)
+    )
+  );
+  const normalizedShoeSize = (shoeSize || "").trim().toUpperCase();
 
   const productsById = new Map<string, Product>();
   const orderIndex = new Map<string, number>();
@@ -428,7 +467,14 @@ export function rankUnseenProducts(params: {
     if (!p.active || !p.shipsToUs) return false;
     if (!includeSwipedForSearch && seenIds.has(p.id)) return false;
     if (excludeIds?.has(p.id)) return false;
-    // Keep dresses out of the default Discover deck; include when explicitly searched
+    // Strict budget enforcement BEFORE ranking
+    if (typeof maxBudgetCents === "number" && maxBudgetCents > 0 && p.priceCents > maxBudgetCents) {
+      return false;
+    }
+    if (typeof minBudgetCents === "number" && minBudgetCents > 0 && p.priceCents < minBudgetCents) {
+      return false;
+    }
+    // Keep dresses out only when explicitly disabled
     if (!includeDresses && p.category.toLowerCase() === "dresses") {
       return false;
     }
@@ -441,16 +487,28 @@ export function rankUnseenProducts(params: {
       const anyColorMatch = preferredColors.some((c) => matchesColorWord(p, c));
       if (!anyColorMatch) return false;
     }
-    if (typeof maxBudgetCents === "number" && maxBudgetCents > 0 && p.priceCents > maxBudgetCents) {
-      return false;
-    }
-    // Apply clothing size checks ONLY to items that require sizing (skip bags, jewelry, belts, sunglasses)
-    if (
-      requiredSize &&
-      !isUnsizedAccessory(p) &&
-      !resolveRetailerSizeMatch(p, requiredSize).matched
-    ) {
-      return false;
+    // Apply shoe size check for shoes when availableSizes is reported
+    const isShoe = p.category.toLowerCase() === "shoes";
+    if (isShoe) {
+      if (
+        normalizedShoeSize &&
+        Array.isArray(p.availableSizes) &&
+        p.availableSizes.length > 0 &&
+        !p.availableSizes.some((s) => s.trim().toUpperCase() === normalizedShoeSize)
+      ) {
+        return false;
+      }
+    } else if (effectiveClothingSizes.length > 0 && !isUnsizedAccessory(p)) {
+      // Channel3 aggregator items without variant-level size lists pass through (verified InStock)
+      const isAggregatorWithoutSizes =
+        p.imagePermission === "aggregator" &&
+        (!Array.isArray(p.availableSizes) || p.availableSizes.length === 0);
+      if (!isAggregatorWithoutSizes) {
+        const anySizeMatch = effectiveClothingSizes.some(
+          (sz) => resolveRetailerSizeMatch(p, sz).matched
+        );
+        if (!anySizeMatch) return false;
+      }
     }
     if (!matchesFilters(p, filters)) return false;
 
@@ -514,9 +572,19 @@ export function rankUnseenProducts(params: {
       }
     }
 
-    // Modest favorite-brand boost (+0.20 max) so favorite brands lift matches without dominating
+    // Modest favorite-brand boost (+0.35 max) so favorite brands lift matches without dominating
     const brandAff = affinities[`brand:${product.brand.trim().toLowerCase()}`] ?? 0;
-    const modestBrandBoost = Math.max(-0.2, Math.min(0.2, brandAff * 0.1));
+    const modestBrandBoost = Math.max(-0.35, Math.min(0.35, brandAff * 0.15));
+
+    // Session swipe feedback loop: penalize repeatedly passed color+category combos (e.g. 3 red dresses)
+    // and boost liked categories/garments (e.g. blazers)
+    const prodColor = product.color.trim().toLowerCase();
+    const prodCategory = product.category.trim().toLowerCase();
+    const comboAff = prodColor && prodCategory ? (affinities[`combo:${prodColor}::${prodCategory}`] ?? 0) : 0;
+    const catAff = prodCategory ? (affinities[`cat:${prodCategory}`] ?? 0) : 0;
+    const blazerAff = /\bblazer\b/i.test(product.name) ? (affinities["blazer"] ?? 0) : 0;
+    const swipeFeedbackDelta =
+      comboAff * 0.5 + catAff * 0.3 + blazerAff * 0.35;
 
     // Verified 7-day delivery boost ONLY when retailer provides a verified arrival estimate <= 7 days
     const deliveryBoost =
@@ -527,7 +595,15 @@ export function rankUnseenProducts(params: {
         : 0;
 
     const finalScore = Number(
-      (baseMean + styleBonus + seasonBonus + customTitleBonus + modestBrandBoost + deliveryBoost).toFixed(6)
+      (
+        baseMean +
+        styleBonus +
+        seasonBonus +
+        customTitleBonus +
+        modestBrandBoost +
+        swipeFeedbackDelta +
+        deliveryBoost
+      ).toFixed(6)
     );
     return { ...product, score: finalScore };
   });

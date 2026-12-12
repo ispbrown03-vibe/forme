@@ -996,20 +996,29 @@ export async function getTasteProfile(userId: string): Promise<TasteProfile> {
   if (isNeonConfigured()) {
     const pool = getPgPool();
     const res = await pool.query(
-      `SELECT user_id, style_lean, favored_brands, preferred_size, preferred_season, max_budget_cents, prefer_fast_delivery, delivery_zip, feedback_dismissed_at, instagram_links, pinterest_url, board_tags, board_summary, board_status, updated_at
+      `SELECT user_id, style_lean, favored_brands, preferred_size, clothing_sizes, shoe_size, preferred_season, min_budget_cents, max_budget_cents, prefer_fast_delivery, delivery_zip, feedback_dismissed_at, instagram_links, pinterest_url, board_tags, board_summary, board_status, updated_at
        FROM taste_profiles WHERE user_id = $1`,
       [userId]
     );
     if (res.rowCount && res.rowCount > 0) {
       const r = res.rows[0];
+      const legacySize = String(r.preferred_size || "").trim().toUpperCase();
+      const parsedSizes = Array.isArray(r.clothing_sizes)
+        ? r.clothing_sizes.map((s: unknown) => String(s).trim().toUpperCase()).filter(Boolean)
+        : [];
+      const clothingSizes = parsedSizes.length > 0 ? parsedSizes : legacySize ? [legacySize] : [];
       return {
         userId: r.user_id,
         styleLean: (r.style_lean as TasteProfile["styleLean"]) || "",
         favoredBrands: Array.isArray(r.favored_brands)
           ? r.favored_brands.map(String)
           : [],
-        preferredSize: String(r.preferred_size || ""),
+        preferredSize: legacySize || clothingSizes[0] || "",
+        clothingSizes,
+        shoeSize: String(r.shoe_size || ""),
         preferredSeason: (r.preferred_season as SeasonOption) || "",
+        minBudgetCents:
+          typeof r.min_budget_cents === "number" ? r.min_budget_cents : null,
         maxBudgetCents:
           typeof r.max_budget_cents === "number" ? r.max_budget_cents : null,
         preferFastDelivery: Boolean(r.prefer_fast_delivery),
@@ -1032,7 +1041,10 @@ export async function getTasteProfile(userId: string): Promise<TasteProfile> {
       styleLean: "",
       favoredBrands: [],
       preferredSize: "",
+      clothingSizes: [],
+      shoeSize: "",
       preferredSeason: "",
+      minBudgetCents: null,
       maxBudgetCents: null,
       preferFastDelivery: false,
       deliveryZip: "",
@@ -1048,6 +1060,13 @@ export async function getTasteProfile(userId: string): Promise<TasteProfile> {
 
   const db = readLocalDb();
   const existing = db.tasteProfiles[userId];
+  const existingSizes = existing
+    ? Array.isArray(existing.clothingSizes) && existing.clothingSizes.length > 0
+      ? existing.clothingSizes.map((s) => String(s).trim().toUpperCase()).filter(Boolean)
+      : existing.preferredSize
+        ? [existing.preferredSize.trim().toUpperCase()]
+        : []
+    : [];
   return existing
     ? {
         ...existing,
@@ -1055,8 +1074,14 @@ export async function getTasteProfile(userId: string): Promise<TasteProfile> {
         favoredBrands: Array.isArray(existing.favoredBrands)
           ? existing.favoredBrands
           : [],
-        preferredSize: existing.preferredSize ?? "",
+        preferredSize: existing.preferredSize ?? existingSizes[0] ?? "",
+        clothingSizes: existingSizes,
+        shoeSize: existing.shoeSize ?? "",
         preferredSeason: existing.preferredSeason ?? "",
+        minBudgetCents:
+          typeof existing.minBudgetCents === "number"
+            ? existing.minBudgetCents
+            : null,
         maxBudgetCents:
           typeof existing.maxBudgetCents === "number"
             ? existing.maxBudgetCents
@@ -1074,7 +1099,10 @@ export async function getTasteProfile(userId: string): Promise<TasteProfile> {
         styleLean: "",
         favoredBrands: [],
         preferredSize: "",
+        clothingSizes: [],
+        shoeSize: "",
         preferredSeason: "",
+        minBudgetCents: null,
         maxBudgetCents: null,
         preferFastDelivery: false,
         deliveryZip: "",
@@ -1089,12 +1117,31 @@ export async function getTasteProfile(userId: string): Promise<TasteProfile> {
 }
 
 export async function saveTasteProfile(profile: TasteProfile): Promise<TasteProfile> {
+  const normalizedSizes = Array.from(
+    new Set(
+      (profile.clothingSizes && profile.clothingSizes.length > 0
+        ? profile.clothingSizes
+        : profile.preferredSize
+          ? [profile.preferredSize]
+          : []
+      )
+        .map((s) => String(s).trim().toUpperCase())
+        .filter(Boolean)
+    )
+  ).slice(0, 20);
+
   const updated: TasteProfile = {
     ...profile,
     styleLean: profile.styleLean ?? "",
     favoredBrands: profile.favoredBrands ?? [],
-    preferredSize: (profile.preferredSize ?? "").trim(),
+    preferredSize: normalizedSizes[0] ?? "",
+    clothingSizes: normalizedSizes,
+    shoeSize: (profile.shoeSize ?? "").trim().slice(0, 16),
     preferredSeason: (profile.preferredSeason ?? "") as SeasonOption,
+    minBudgetCents:
+      typeof profile.minBudgetCents === "number" && profile.minBudgetCents > 0
+        ? Math.round(profile.minBudgetCents)
+        : null,
     maxBudgetCents:
       typeof profile.maxBudgetCents === "number" && profile.maxBudgetCents > 0
         ? Math.round(profile.maxBudgetCents)
@@ -1110,13 +1157,16 @@ export async function saveTasteProfile(profile: TasteProfile): Promise<TasteProf
   if (isNeonConfigured()) {
     const pool = getPgPool();
     await pool.query(
-      `INSERT INTO taste_profiles (user_id, style_lean, favored_brands, preferred_size, preferred_season, max_budget_cents, prefer_fast_delivery, delivery_zip, feedback_dismissed_at, instagram_links, pinterest_url, board_tags, board_summary, board_status, updated_at)
-       VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12::jsonb, $13::jsonb, $14, $15)
+      `INSERT INTO taste_profiles (user_id, style_lean, favored_brands, preferred_size, clothing_sizes, shoe_size, preferred_season, min_budget_cents, max_budget_cents, prefer_fast_delivery, delivery_zip, feedback_dismissed_at, instagram_links, pinterest_url, board_tags, board_summary, board_status, updated_at)
+       VALUES ($1, $2, $3::jsonb, $4, $5::jsonb, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14, $15::jsonb, $16::jsonb, $17, $18)
        ON CONFLICT (user_id) DO UPDATE SET
          style_lean = EXCLUDED.style_lean,
          favored_brands = EXCLUDED.favored_brands,
          preferred_size = EXCLUDED.preferred_size,
+         clothing_sizes = EXCLUDED.clothing_sizes,
+         shoe_size = EXCLUDED.shoe_size,
          preferred_season = EXCLUDED.preferred_season,
+         min_budget_cents = EXCLUDED.min_budget_cents,
          max_budget_cents = EXCLUDED.max_budget_cents,
          prefer_fast_delivery = EXCLUDED.prefer_fast_delivery,
          delivery_zip = EXCLUDED.delivery_zip,
@@ -1132,7 +1182,10 @@ export async function saveTasteProfile(profile: TasteProfile): Promise<TasteProf
         updated.styleLean,
         JSON.stringify(updated.favoredBrands),
         updated.preferredSize,
+        JSON.stringify(updated.clothingSizes ?? []),
+        updated.shoeSize ?? "",
         updated.preferredSeason,
+        updated.minBudgetCents ?? null,
         updated.maxBudgetCents,
         updated.preferFastDelivery,
         updated.deliveryZip,

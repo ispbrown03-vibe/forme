@@ -6,41 +6,88 @@ const DEFAULT_CHANNEL3_BASE_URL = "https://api.trychannel3.com";
 
 let missingKeyWarned = false;
 
+interface Channel3Offer {
+  url?: string;
+  domain?: string;
+  price?: { price?: number; compare_at_price?: number | null; currency?: string };
+  availability?: string;
+  shipping_policy?: {
+    delivery_days_max?: number | null;
+    fastest_delivery_days?: number | null;
+  };
+}
+
 interface Channel3RawProduct {
   id?: string | number;
   title?: string;
   name?: string;
+  description?: string;
   brand?: string;
   brand_name?: string;
+  brands?: Array<{ id?: string; name?: string }>;
   retailer?: string;
   retailer_name?: string;
   merchant?: string;
   price?: number | string | { price?: number; amount?: number; currency?: string };
   currency?: string;
-  category?: string;
+  category?: string | { slug?: string; title?: string; path?: Array<{ slug?: string; title?: string }> };
   color?: string;
+  colors?: Array<{ hex?: string; name?: string; percentage?: number }>;
   tags?: string[];
+  materials?: string[];
+  key_features?: string[];
   image_url?: string;
-  images?: Array<string | { url?: string }>;
+  images?: Array<string | { url?: string; cleaned_url?: string; is_main_image?: boolean; alt_text?: string }>;
   url?: string;
   product_url?: string;
   affiliate_url?: string;
+  offers?: Channel3Offer[];
   availability?: string;
   in_stock?: boolean;
   sizes?: string[];
-  variants?: Array<{ size?: string; in_stock?: boolean; available?: boolean }>;
+  variants?: Array<{ size?: string; in_stock?: boolean; available?: boolean }> | null;
 }
 
-function extractPriceCents(raw: Channel3RawProduct["price"]): number {
-  if (typeof raw === "number" && Number.isFinite(raw)) {
-    return raw > 1000 ? Math.round(raw) : Math.round(raw * 100);
+const COLOR_KEYWORDS: Array<{ color: string; regex: RegExp }> = [
+  { color: "black", regex: /\b(black|noir|onyx|jet)\b/i },
+  { color: "white", regex: /\b(white|ivory|ecru|chalk)\b/i },
+  { color: "cream", regex: /\b(cream|oatmeal|bone|beige|sand|tan|camel)\b/i },
+  { color: "navy", regex: /\b(navy|midnight)\b/i },
+  { color: "blue", regex: /\b(blue|cobalt|indigo|denim|chambray)\b/i },
+  { color: "red", regex: /\b(red|crimson|scarlet|cherry)\b/i },
+  { color: "burgundy", regex: /\b(burgundy|wine|maroon|oxblood|bordeaux)\b/i },
+  { color: "pink", regex: /\b(pink|blush|rose|fuchsia|magenta)\b/i },
+  { color: "green", regex: /\b(green|emerald|olive|sage|forest|khaki)\b/i },
+  { color: "brown", regex: /\b(brown|espresso|chocolate|mocha|taupe)\b/i },
+  { color: "grey", regex: /\b(grey|gray|charcoal|slate|silver)\b/i },
+  { color: "yellow", regex: /\b(yellow|gold|mustard|butter)\b/i },
+  { color: "lavender", regex: /\b(purple|lavender|lilac|plum)\b/i },
+  { color: "coral", regex: /\b(coral|orange|terracotta|rust)\b/i },
+];
+
+function extractOffer(raw: Channel3RawProduct): Channel3Offer | null {
+  if (!Array.isArray(raw.offers) || raw.offers.length === 0) return null;
+  const inStock = raw.offers.find(
+    (o) => String(o.availability ?? "InStock").toLowerCase() !== "outofstock"
+  );
+  return inStock ?? raw.offers[0];
+}
+
+function extractPriceCents(raw: Channel3RawProduct, offer: Channel3Offer | null): number {
+  const offerPrice = offer?.price?.price;
+  if (typeof offerPrice === "number" && Number.isFinite(offerPrice) && offerPrice > 0) {
+    return Math.round(offerPrice * 100);
   }
-  if (typeof raw === "string") {
-    const parsed = Number(raw.replace(/[^0-9.]/g, ""));
+  const p = raw.price;
+  if (typeof p === "number" && Number.isFinite(p)) {
+    return p > 1000 ? Math.round(p) : Math.round(p * 100);
+  }
+  if (typeof p === "string") {
+    const parsed = Number(p.replace(/[^0-9.]/g, ""));
     return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * 100) : 0;
   }
-  if (raw && typeof raw === "object") {
-    const val = raw.price ?? raw.amount;
+  if (p && typeof p === "object") {
+    const val = p.price ?? p.amount;
     if (typeof val === "number" && Number.isFinite(val)) {
       return Math.round(val * 100);
     }
@@ -51,13 +98,66 @@ function extractPriceCents(raw: Channel3RawProduct["price"]): number {
 function extractImageUrl(raw: Channel3RawProduct): string | null {
   if (raw.image_url && raw.image_url.startsWith("http")) return raw.image_url;
   if (Array.isArray(raw.images) && raw.images.length > 0) {
+    const main = raw.images.find(
+      (img) => typeof img === "object" && img !== null && img.is_main_image && img.url?.startsWith("http")
+    );
+    if (main && typeof main === "object" && main.url) return main.url;
     const first = raw.images[0];
     if (typeof first === "string" && first.startsWith("http")) return first;
-    if (first && typeof first === "object" && typeof first.url === "string") {
-      return first.url;
+    if (first && typeof first === "object") {
+      if (typeof first.url === "string" && first.url.startsWith("http")) return first.url;
+      if (typeof first.cleaned_url === "string" && first.cleaned_url.startsWith("http")) {
+        return first.cleaned_url;
+      }
     }
   }
   return null;
+}
+
+function extractCategory(raw: Channel3RawProduct, title: string): string {
+  const pathText =
+    typeof raw.category === "string"
+      ? raw.category
+      : [
+          raw.category?.slug || "",
+          raw.category?.title || "",
+          ...(raw.category?.path?.map((p) => `${p.slug || ""} ${p.title || ""}`) || []),
+        ].join(" ");
+  const combined = `${pathText} ${title}`.toLowerCase();
+
+  if (/\b(dress|dresses|gown|sundress)\b/.test(combined)) return "dresses";
+  if (/\b(blazer|blazers|jacket|jackets|bomber|trench)\b/.test(combined)) return "jackets";
+  if (/\b(coat|coats|parka|overcoat|puffer)\b/.test(combined)) return "coats";
+  if (/\b(jean|jeans|denim)\b/.test(combined)) return "denim";
+  if (/\b(pant|pants|trouser|trousers|legging|leggings|jogger)\b/.test(combined)) return "pants";
+  if (/\b(skirt|skirts)\b/.test(combined)) return "skirts";
+  if (/\b(sweater|knit|knitwear|cardigan|pullover|hoodie|sweatshirt)\b/.test(combined)) return "knitwear";
+  if (/\b(shoe|shoes|boot|boots|loafer|sneaker|heel|sandal|flat|mule)\b/.test(combined)) return "shoes";
+  if (/\b(bag|bags|tote|handbag|clutch|crossbody|backpack)\b/.test(combined)) return "bags";
+  if (/\b(belt|jewelry|necklace|earring|sunglasses|hat|scarf|accessories)\b/.test(combined)) {
+    return "accessories";
+  }
+  if (/\b(top|tops|shirt|blouse|tee|t-shirt|tank|camisole|bodysuit|polo)\b/.test(combined)) {
+    return "tops";
+  }
+  return "tops";
+}
+
+function extractColor(raw: Channel3RawProduct, title: string): string {
+  if (raw.color && raw.color.trim()) {
+    return normalizeTag(raw.color) || "neutral";
+  }
+  const firstAlt =
+    Array.isArray(raw.images) && typeof raw.images[0] === "object" && raw.images[0]
+      ? raw.images[0].alt_text || ""
+      : "";
+  const haystack = `${title} ${raw.description || ""} ${firstAlt}`;
+  for (const entry of COLOR_KEYWORDS) {
+    if (entry.regex.test(haystack)) {
+      return entry.color;
+    }
+  }
+  return "neutral";
 }
 
 function extractSizes(raw: Channel3RawProduct): string[] {
@@ -79,27 +179,64 @@ function extractSizes(raw: Channel3RawProduct): string[] {
   return [];
 }
 
+const DISCOVERY_ROTATION_QUERIES = [
+  "women tailored blazer jacket",
+  "women chic knitwear sweater",
+  "women wide leg trousers pants",
+  "women minimalist dress",
+  "women crisp button down shirt top",
+  "women structured coat outerwear",
+];
+
 function buildSearchQuery(params: SearchParams): string {
   const parts: string[] = [];
-  if (params.styleTags?.length) {
-    parts.push(...params.styleTags.slice(0, 3));
-  } else if (params.taste?.boardSummary?.style?.length) {
-    parts.push(...params.taste.boardSummary.style.slice(0, 3));
+  const offset = params.batchOffset ?? 0;
+
+  // Use recent liked items to guide subsequent Channel3 queries
+  if (params.swipes?.length && params.existingProducts?.length) {
+    const byId = new Map(params.existingProducts.map((p) => [p.id, p]));
+    const recentLikes = params.swipes
+      .filter((s) => s.decision === "like")
+      .slice(-5);
+    const likedTerms: string[] = [];
+    for (const s of recentLikes) {
+      const prod = byId.get(s.productId);
+      if (!prod) continue;
+      if (prod.category) likedTerms.push(prod.category);
+      if (/\bblazer\b/i.test(prod.name)) likedTerms.push("blazer");
+    }
+    if (likedTerms.length > 0 && offset % 2 === 1) {
+      parts.push("women", ...Array.from(new Set(likedTerms)).slice(0, 2));
+    }
   }
-  if (params.taste?.boardSummary?.color?.length) {
-    parts.push(params.taste.boardSummary.color[0]);
-  }
-  if (params.taste?.favoredBrands?.length) {
-    parts.push(params.taste.favoredBrands[0]);
-  }
+
   if (parts.length === 0) {
-    parts.push("women fashion clothing");
+    if (params.styleTags?.length) {
+      parts.push("women", ...params.styleTags.slice(0, 2));
+    } else if (params.taste?.boardSummary?.style?.length) {
+      parts.push("women", ...params.taste.boardSummary.style.slice(0, 2));
+    }
   }
-  return parts.join(" ");
+
+  const brands = params.taste?.favoredBrands || [];
+  if (brands.length > 0) {
+    // Rotate through user's favorite brands across batches so endless scroll stays varied
+    const pickedBrand = brands[offset % brands.length];
+    parts.push(pickedBrand);
+  }
+
+  if (parts.length <= 1) {
+    parts.push(DISCOVERY_ROTATION_QUERIES[offset % DISCOVERY_ROTATION_QUERIES.length]);
+  } else if (offset > 0) {
+    const extra = ["blazer", "sweater", "top", "trousers", "dress", "jacket"][offset % 6];
+    parts.push(extra);
+  }
+
+  return parts.join(" ").trim();
 }
 
 /**
- * Channel3 aggregator adapter.
+ * Channel3 aggregator adapter (v1 API: POST https://api.trychannel3.com/v1/search).
  * Reads `process.env.CHANNEL3_API_KEY`. If missing, logs a single warning
  * and returns `null` so SourceRegistry gracefully skips registration.
  */
@@ -130,24 +267,30 @@ export function createChannel3Source(opts?: {
       const query = buildSearchQuery(params);
       const maxBudgetCents =
         params.maxPriceCents ?? params.taste?.maxBudgetCents ?? null;
+      const minBudgetCents = params.taste?.minBudgetCents ?? null;
+
+      const priceFilter: Record<string, number> = {};
+      if (typeof maxBudgetCents === "number" && maxBudgetCents > 0) {
+        priceFilter.max_price = Math.floor(maxBudgetCents / 100);
+      }
+      if (typeof minBudgetCents === "number" && minBudgetCents > 0) {
+        priceFilter.min_price = Math.floor(minBudgetCents / 100);
+      }
 
       const body: Record<string, unknown> = {
         query,
         limit: params.limit ?? 20,
-      };
-      if (typeof maxBudgetCents === "number" && maxBudgetCents > 0) {
-        body.filters = {
-          price: { max_price: Math.round(maxBudgetCents / 100) },
+        filters: {
           availability: ["InStock"],
-        };
-      }
+          ...(Object.keys(priceFilter).length > 0 ? { price: priceFilter } : {}),
+        },
+      };
 
-      const res = await fetch(`${baseUrl}/v0/search`, {
+      const res = await fetch(`${baseUrl}/v1/search`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "x-api-key": apiKey,
-          Authorization: `Bearer ${apiKey}`,
         },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(8000),
@@ -171,37 +314,76 @@ export function createChannel3Source(opts?: {
 
       const out: NormalizedProduct[] = [];
       for (const p of rawList) {
-        const productUrl = p.affiliate_url || p.url || p.product_url || "";
-        const priceCents = extractPriceCents(p.price);
+        const offer = extractOffer(p);
+        const productUrl =
+          offer?.url || p.affiliate_url || p.url || p.product_url || "";
+        const priceCents = extractPriceCents(p, offer);
         const title = (p.title || p.name || "").trim();
         if (!productUrl || !title || priceCents <= 0) continue;
 
+        // Strictly enforce budget limits BEFORE ranking
+        if (
+          typeof maxBudgetCents === "number" &&
+          maxBudgetCents > 0 &&
+          priceCents > maxBudgetCents
+        ) {
+          continue;
+        }
+        if (
+          typeof minBudgetCents === "number" &&
+          minBudgetCents > 0 &&
+          priceCents < minBudgetCents
+        ) {
+          continue;
+        }
+
+        const primaryBrand =
+          p.brands?.[0]?.name || p.brand_name || p.brand || "";
+        const domainLabel = offer?.domain
+          ? offer.domain.replace(/^www\./, "").split(".")[0]
+          : "";
         const retailer = (
+          primaryBrand ||
           p.retailer_name ||
           p.retailer ||
           p.merchant ||
-          p.brand_name ||
-          p.brand ||
+          domainLabel ||
           "Channel3 Partner"
         ).trim();
-        const brand = (p.brand_name || p.brand || retailer).trim().toUpperCase();
+        const brand = (primaryBrand || retailer).trim().toUpperCase();
         const retailerProductId = String(
-          p.id ?? crypto.createHash("sha256").update(productUrl).digest("hex").slice(0, 12)
+          p.id ??
+            crypto
+              .createHash("sha256")
+              .update(productUrl)
+              .digest("hex")
+              .slice(0, 12)
         );
-        const category = normalizeTag(p.category || "tops") || "tops";
-        const color = normalizeTag(p.color || "neutral") || "neutral";
+        const category = extractCategory(p, title);
+        const color = extractColor(p, title);
+        const categorySlug =
+          typeof rawCategorySlug(p.category) === "string"
+            ? rawCategorySlug(p.category)
+            : "";
         const tags = Array.from(
           new Set(
             [
               ...(Array.isArray(p.tags) ? p.tags.map(normalizeTag) : []),
               category,
+              categorySlug ? normalizeTag(categorySlug) : "",
               color,
+              ...(title.toLowerCase().includes("blazer") ? ["blazer", "tailored"] : []),
+              ...(Array.isArray(p.materials)
+                ? p.materials.slice(0, 2).map((m) => normalizeTag(m.replace(/\d+%\s*/g, "")))
+                : []),
             ].filter(Boolean)
           )
         );
-        const inStock =
-          p.in_stock !== false &&
-          String(p.availability ?? "InStock").toLowerCase() !== "outofstock";
+        const availabilityStr = String(
+          offer?.availability ?? p.availability ?? "InStock"
+        ).toLowerCase();
+        const inStock = p.in_stock !== false && availabilityStr !== "outofstock";
+        const imageUrl = extractImageUrl(p);
 
         out.push({
           id: `channel3:${retailerProductId}`,
@@ -211,16 +393,16 @@ export function createChannel3Source(opts?: {
           title: title.toUpperCase(),
           brand,
           priceCents,
-          currency: (p.currency || "USD").toUpperCase(),
+          currency: (offer?.price?.currency || p.currency || "USD").toUpperCase(),
           category,
           color,
           tags,
           sizes: extractSizes(p),
-          imageUrl: extractImageUrl(p),
+          imageUrl,
           // Granted via Channel3 aggregator API terms.
           imagePermission: "aggregator",
-          productUrl: p.url || p.product_url || productUrl,
-          affiliateUrl: p.affiliate_url ?? null,
+          productUrl,
+          affiliateUrl: offer?.url ?? p.affiliate_url ?? productUrl,
           inStock,
           shipsToUs: true,
         });
@@ -229,4 +411,10 @@ export function createChannel3Source(opts?: {
       return out;
     },
   };
+}
+
+function rawCategorySlug(category: Channel3RawProduct["category"]): string {
+  if (!category) return "";
+  if (typeof category === "string") return category;
+  return category.slug || category.title || "";
 }

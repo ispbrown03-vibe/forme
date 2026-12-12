@@ -34,7 +34,10 @@ const ActionSchema = z.discriminatedUnion("action", [
     styleLean: z.enum(["feminine", "masculine", "both", ""]).optional(),
     favoredBrands: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
     preferredSize: z.string().trim().max(20).optional(),
+    clothingSizes: z.array(z.string().trim().min(1).max(12)).max(20).optional(),
+    shoeSize: z.string().trim().max(16).optional(),
     preferredSeason: z.enum(["winter", "spring", "summer", "fall", ""]).optional(),
+    minBudgetCents: z.number().int().min(100).max(5000000).nullable().optional(),
     maxBudgetCents: z.number().int().min(100).max(5000000).nullable().optional(),
     preferFastDelivery: z.boolean().optional(),
     deliveryZip: z.string().trim().max(10).optional(),
@@ -225,14 +228,33 @@ export async function POST(request: Request) {
             )
           ).slice(0, 30)
         : existing.favoredBrands;
-    const preferredSize =
-      parsed.data.preferredSize !== undefined
-        ? parsed.data.preferredSize.trim().toUpperCase()
-        : existing.preferredSize;
+    const clothingSizes =
+      parsed.data.clothingSizes !== undefined
+        ? Array.from(
+            new Set(
+              parsed.data.clothingSizes
+                .map((s) => s.trim().toUpperCase())
+                .filter(Boolean)
+            )
+          ).slice(0, 20)
+        : parsed.data.preferredSize !== undefined
+          ? parsed.data.preferredSize.trim()
+            ? [parsed.data.preferredSize.trim().toUpperCase()]
+            : []
+          : existing.clothingSizes ?? (existing.preferredSize ? [existing.preferredSize] : []);
+    const preferredSize = clothingSizes[0] || "";
+    const shoeSize =
+      parsed.data.shoeSize !== undefined
+        ? parsed.data.shoeSize.trim().slice(0, 16)
+        : existing.shoeSize || "";
     const preferredSeason =
       parsed.data.preferredSeason !== undefined
         ? parsed.data.preferredSeason
         : existing.preferredSeason;
+    const minBudgetCents =
+      parsed.data.minBudgetCents !== undefined
+        ? parsed.data.minBudgetCents
+        : (existing.minBudgetCents ?? null);
     const maxBudgetCents =
       parsed.data.maxBudgetCents !== undefined
         ? parsed.data.maxBudgetCents
@@ -276,17 +298,20 @@ export async function POST(request: Request) {
       Object.keys(boardTags).length > 0 ||
       Boolean(styleLean) ||
       favoredBrands.length > 0 ||
-      Boolean(preferredSize) ||
-      Boolean(maxBudgetCents) ||
-      instagramLinks.length > 0 ||
-      Boolean(pinterestUrl);
+      clothingSizes.length > 0 ||
+      Boolean(shoeSize) ||
+      Boolean(minBudgetCents) ||
+      Boolean(maxBudgetCents);
 
     const saved = await saveTasteProfile({
       userId: user.id,
       styleLean,
       favoredBrands,
       preferredSize,
+      clothingSizes,
+      shoeSize,
       preferredSeason,
+      minBudgetCents,
       maxBudgetCents,
       preferFastDelivery,
       deliveryZip,

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
+import { isImageDisplayable } from "@/lib/products/image-permission";
 import { rankUnseenProducts } from "@/lib/ranking";
 import {
   getProductById,
@@ -64,12 +65,26 @@ export async function POST(request: Request) {
       getTasteProfile(user.id),
     ]);
 
+    const displayable = products.filter((p) =>
+      isImageDisplayable(p.imagePermission, p.imageUrl)
+    );
+    const pool = displayable.length > 0 ? displayable : products;
+    const effectiveSizes =
+      Array.isArray(taste.clothingSizes) && taste.clothingSizes.length > 0
+        ? taste.clothingSizes
+        : taste.preferredSize
+          ? [taste.preferredSize]
+          : [];
+
     const deck = rankUnseenProducts({
-      products,
+      products: pool,
       swipes,
       boardTags: taste.boardTags,
+      includeDresses: true,
+      minBudgetCents: taste.minBudgetCents ?? null,
       maxBudgetCents: taste.maxBudgetCents,
-      requiredSize: taste.preferredSize || undefined,
+      requiredSizes: effectiveSizes,
+      shoeSize: taste.shoeSize || undefined,
       preferredStyles: taste.boardSummary.style,
       limit: 10,
     });

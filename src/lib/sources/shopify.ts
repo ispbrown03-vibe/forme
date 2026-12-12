@@ -15,7 +15,29 @@ export function createShopifySource(): ProductSource {
         batchOffset: params.batchOffset ?? 0,
       });
 
-      return liveResult.discovered.map((p): NormalizedProduct => ({
+      const maxBudgetCents =
+        params.maxPriceCents ?? params.taste?.maxBudgetCents ?? null;
+      const minBudgetCents = params.taste?.minBudgetCents ?? null;
+
+      return liveResult.discovered
+        .filter((p) => {
+          if (
+            typeof maxBudgetCents === "number" &&
+            maxBudgetCents > 0 &&
+            p.priceCents > maxBudgetCents
+          ) {
+            return false;
+          }
+          if (
+            typeof minBudgetCents === "number" &&
+            minBudgetCents > 0 &&
+            p.priceCents < minBudgetCents
+          ) {
+            return false;
+          }
+          return true;
+        })
+        .map((p): NormalizedProduct => ({
         id: p.id,
         source: "shopify",
         retailer: p.retailer,

@@ -6,6 +6,7 @@ import {
   isVerificationFresh,
   verifyExistingProductsLive,
 } from "./live-discovery";
+import { isImageDisplayable } from "./products/image-permission";
 import { rankUnseenProducts } from "./ranking";
 import { resolveRetailerSizeMatch } from "./size-charts";
 import { createDefaultSourceRegistry, normalizedToProduct } from "./sources";
@@ -118,7 +119,26 @@ export async function buildDiscoverDeck(params: {
     ]);
 
   const activeSeason = taste.preferredSeason || getCurrentSeason();
-  let workingProducts = [...initialProducts];
+  const effectiveClothingSizes =
+    Array.isArray(taste.clothingSizes) && taste.clothingSizes.length > 0
+      ? taste.clothingSizes
+      : taste.preferredSize
+        ? [taste.preferredSize]
+        : [];
+  const minBudgetCents = taste.minBudgetCents ?? null;
+  const maxBudgetCents = taste.maxBudgetCents ?? null;
+
+  const passesBudget = (p: Product): boolean => {
+    if (typeof maxBudgetCents === "number" && maxBudgetCents > 0 && p.priceCents > maxBudgetCents) {
+      return false;
+    }
+    if (typeof minBudgetCents === "number" && minBudgetCents > 0 && p.priceCents < minBudgetCents) {
+      return false;
+    }
+    return true;
+  };
+
+  let workingProducts = initialProducts.filter(passesBudget);
   let liveSearchRan = false;
   let storesQueried: string[] = [];
   let sourcesQueried: string[] = [];
@@ -128,14 +148,22 @@ export async function buildDiscoverDeck(params: {
 
   const activeColors = broadenColors ? [] : taste.boardSummary.color;
 
+  // Prefer products with licensed displayable images (affiliate_feed, aggregator, owned)
+  const displayableInitial = workingProducts.filter((p) =>
+    isImageDisplayable(p.imagePermission, p.imageUrl)
+  );
+  const preRankPool = displayableInitial.length > 0 ? displayableInitial : workingProducts;
+
   // Check current eligible pool before running any live network requests
   const preRanked = rankUnseenProducts({
-    products: workingProducts,
+    products: preRankPool,
     swipes,
     boardTags: taste.boardTags,
-    includeDresses: false,
-    maxBudgetCents: taste.maxBudgetCents,
-    requiredSize: taste.preferredSize || undefined,
+    includeDresses: true,
+    minBudgetCents,
+    maxBudgetCents,
+    requiredSizes: effectiveClothingSizes,
+    shoeSize: taste.shoeSize || undefined,
     preferredStyles: taste.boardSummary.style,
     preferredColors: activeColors,
     preferFastDelivery: Boolean(taste.preferFastDelivery),
@@ -144,32 +172,32 @@ export async function buildDiscoverDeck(params: {
     limit: FINITE_DECK_SIZE,
   });
 
-  const freshLiveEligible = preRanked.filter(
-    (p) => p.discoverySource === "live_discovery" && isVerificationFresh(p.sizeVerifiedAt)
+  const aggregatorInPre = preRanked.filter(
+    (p) => p.imagePermission === "aggregator"
   ).length;
-  const hasAccessoryInPre = preRanked.some((p) => isUnsizedAccessory(p));
   const strongStyleMatches = preRanked.filter((p) => p.score >= 0.6).length;
 
   const shouldRunLiveDiscovery =
     allowLiveSearch &&
     mode === "live-catalog" &&
     (forceLiveSearch ||
+      batchOffset > 0 ||
       preRanked.length < FINITE_DECK_SIZE ||
-      freshLiveEligible < 2 ||
-      !hasAccessoryInPre ||
+      aggregatorInPre < 3 ||
       strongStyleMatches < 6);
 
   if (shouldRunLiveDiscovery) {
     liveSearchRan = true;
 
     // 1. In parallel: (a) live-verify stale Neon catalog candidates if size is set,
-    //    and (b) discover & verify live products from unfamiliar + favorite Shopify stores.
+    //    and (b) discover & verify live products from Channel3 + Shopify via SourceRegistry.
     const swipedSet = new Set(swipes.map((s) => s.productId));
     const unseenBudgetCandidates = rankUnseenProducts({
       products: workingProducts,
       swipes,
       boardTags: taste.boardTags,
-      maxBudgetCents: taste.maxBudgetCents,
+      minBudgetCents,
+      maxBudgetCents,
       preferredStyles: taste.boardSummary.style,
       excludeIds: excludeSet,
     }).filter((p) => !swipedSet.has(p.id) && !isVerificationFresh(p.sizeVerifiedAt));
@@ -177,7 +205,7 @@ export async function buildDiscoverDeck(params: {
     const registry = createDefaultSourceRegistry();
 
     const [catalogUpdates, sourceSummary] = await Promise.all([
-      taste.preferredSize
+      effectiveClothingSizes.length > 0
         ? verifyExistingProductsLive(unseenBudgetCandidates, 12)
         : Promise.resolve([]),
       registry.searchAllWithMeta({
@@ -187,13 +215,16 @@ export async function buildDiscoverDeck(params: {
         excludeIds: excludeSet,
         batchOffset,
         styleTags: taste.boardSummary.style,
-        sizes: taste.preferredSize ? [taste.preferredSize] : undefined,
-        maxPriceCents: taste.maxBudgetCents,
+        sizes: effectiveClothingSizes.length > 0 ? effectiveClothingSizes : undefined,
+        maxPriceCents: maxBudgetCents,
         limit: 20,
       }),
     ]);
 
-    const discoveredProducts = sourceSummary.products.map(normalizedToProduct);
+    // Strictly enforce budget BEFORE persisting or ranking for both Shopify and Channel3
+    const discoveredProducts = sourceSummary.products
+      .map(normalizedToProduct)
+      .filter(passesBudget);
     sourcesQueried = sourceSummary.succeededSources;
     sourcesFailed = sourceSummary.failedSources;
     storesQueried = Array.from(new Set(discoveredProducts.map((p) => p.retailer)));
@@ -230,24 +261,40 @@ export async function buildDiscoverDeck(params: {
     if (persistedLive.length > 0) {
       const byId = new Map(workingProducts.map((p) => [p.id, p]));
       for (const lp of persistedLive) {
-        byId.set(lp.id, lp);
+        if (passesBudget(lp)) {
+          byId.set(lp.id, lp);
+        }
       }
       workingProducts = Array.from(byId.values());
     }
   }
 
+  // Strictly enforce budget & licensed displayable images BEFORE ranking
+  workingProducts = workingProducts.filter(passesBudget);
+  const displayableProducts = workingProducts.filter((p) =>
+    isImageDisplayable(p.imagePermission, p.imageUrl)
+  );
+  const rankingPool =
+    displayableProducts.length > 0 ? displayableProducts : workingProducts;
+
   const swipedIds = new Set(swipes.map((s) => s.productId));
-  const allUnseen = workingProducts.filter(
+  const allUnseen = rankingPool.filter(
     (p) => p.active && p.shipsToUs && !swipedIds.has(p.id) && !excludeSet.has(p.id)
   );
 
   // Pre-ranking pool coverage diagnostic (eligible by budget + size before retailer cap)
   const preRankingCandidates = allUnseen.filter((p) => {
-    if (typeof taste.maxBudgetCents === "number" && taste.maxBudgetCents > 0 && p.priceCents > taste.maxBudgetCents) {
-      return false;
-    }
-    if (taste.preferredSize && !isUnsizedAccessory(p) && !resolveRetailerSizeMatch(p, taste.preferredSize).matched) {
-      return false;
+    if (!passesBudget(p)) return false;
+    if (effectiveClothingSizes.length > 0 && !isUnsizedAccessory(p)) {
+      const isAggregatorNoSizes =
+        p.imagePermission === "aggregator" &&
+        (!Array.isArray(p.availableSizes) || p.availableSizes.length === 0);
+      if (
+        !isAggregatorNoSizes &&
+        !effectiveClothingSizes.some((sz) => resolveRetailerSizeMatch(p, sz).matched)
+      ) {
+        return false;
+      }
     }
     return true;
   });
@@ -255,26 +302,28 @@ export async function buildDiscoverDeck(params: {
   const poolCoverage = poolCoverageReport(
     preRankingCandidates.map((p) => ({
       retailer: p.retailer,
-      size: taste.preferredSize || null,
+      size: effectiveClothingSizes.join(",") || null,
       priceCents: p.priceCents,
     }))
   );
 
   console.info(
-    `[pool-coverage] user=${userId} size=${taste.preferredSize || "any"} budget=${taste.maxBudgetCents ?? "none"} ` +
+    `[pool-coverage] user=${userId} size=${effectiveClothingSizes.join(",") || "any"} budget=${maxBudgetCents ?? "none"} ` +
       `total=${poolCoverage.total} distinctRetailers=${poolCoverage.distinctRetailers}/${poolCoverage.retailersNeededForDeck} ` +
       `topRetailer=${poolCoverage.topRetailer ?? "none"} (${poolCoverage.topRetailerSharePercent}%) ` +
       `concentrated=${poolCoverage.isConcentrated}`
   );
 
-  // Final deterministic ranking with strict budget, size (clothing only), color, season, no dresses by default, and <= 10 limit
+  // Final deterministic ranking with strict budget, multi-size, shoe size, feedback loop, and <= 10 batch limit
   const deck = rankUnseenProducts({
-    products: workingProducts,
+    products: rankingPool,
     swipes,
     boardTags: taste.boardTags,
-    includeDresses: false,
-    maxBudgetCents: taste.maxBudgetCents,
-    requiredSize: taste.preferredSize || undefined,
+    includeDresses: true,
+    minBudgetCents,
+    maxBudgetCents,
+    requiredSizes: effectiveClothingSizes,
+    shoeSize: taste.shoeSize || undefined,
     preferredStyles: taste.boardSummary.style,
     preferredColors: activeColors,
     preferFastDelivery: Boolean(taste.preferFastDelivery),

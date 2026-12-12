@@ -53,7 +53,10 @@ export interface TasteProfile {
   styleLean: StyleLean;
   favoredBrands: string[];
   preferredSize: string;
+  clothingSizes?: string[];
+  shoeSize?: string;
   preferredSeason: SeasonOption;
+  minBudgetCents?: number | null;
   maxBudgetCents: number | null;
   preferFastDelivery?: boolean;
   deliveryZip?: string;

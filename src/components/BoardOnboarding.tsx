@@ -3,8 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import React, { useEffect, useRef, useState } from "react";
-import { TAG_VOCABULARY, normalizeTag } from "@/lib/fixtures";
-import type { BoardTagSummary, SeasonOption, StyleLean, TasteProfile } from "@/lib/types";
+import type { BoardTagSummary, TasteProfile } from "@/lib/types";
 
 interface BoardOnboardingProps {
   initialName: string;
@@ -19,173 +18,152 @@ interface SelectedPhoto {
   previewUrl: string;
 }
 
-interface LinkStatus {
-  url: string;
-  readable: boolean;
-  reason: string;
-}
+type WizardStep = 1 | 2 | 3;
+type BudgetTierId = "under-50" | "50-150" | "150-plus" | "";
 
 const MAX_FILES = 5;
 const MAX_BYTES = 5 * 1024 * 1024;
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
-const COLOR_SWATCHES: Record<string, string> = {
-  black: "#12151C",
-  white: "#F7F9FD",
-  cream: "#EAE4D7",
-  grey: "#8F96A3",
-  charcoal: "#3C424D",
-  navy: "#16234A",
-  "ink-blue": "#1F3B68",
-  espresso: "#3E2B24",
-  tan: "#C2A178",
-  olive: "#5C6441",
-  sage: "#93A68B",
-  red: "#C92A2A",
-  burgundy: "#6E1E2B",
-  pink: "#E68AA4",
-  coral: "#E26D5A",
-  yellow: "#E6C65C",
-  cobalt: "#2353B5",
-  lavender: "#A995C9",
-  denim: "#4C6A92",
-  metallic: "#B7BEC9",
-};
+const LETTER_SIZES = ["XS", "S", "M", "L", "XL"];
+const NUMERIC_SIZES = ["0", "2", "4", "6", "8", "10", "12", "14", "16"];
 
-const INSPIRATION_BRANDS = [
-  "COS",
-  "LEMAIRE",
-  "THE ROW",
-  "TOTÊME",
-  "OUR LEGACY",
-  "ACNE STUDIOS",
-  "KHAITE",
-  "REFORMATION",
-  "FREE PEOPLE",
-  "DÔEN",
-  "ARITZIA",
-  "CARHARTT WIP",
-  "AIMÉ LEON DORE",
-  "SEZANE",
-  "GANNI",
-];
-
-const LEAN_OPTIONS: Array<{ value: StyleLean; label: string }> = [
-  { value: "feminine", label: "FEMININE" },
-  { value: "masculine", label: "MASCULINE" },
-  { value: "both", label: "BOTH / FLUID" },
-];
-
-const SIZE_OPTIONS = [
-  "XXS",
-  "XS",
-  "S",
-  "M",
-  "L",
-  "XL",
-  "XXL",
-  "1X",
-  "2X",
-  "3X",
-  "0",
-  "2",
-  "4",
+const SHOE_SIZES = [
+  "5",
+  "5.5",
   "6",
+  "6.5",
+  "7",
+  "7.5",
   "8",
+  "8.5",
+  "9",
+  "9.5",
   "10",
+  "10.5",
+  "11",
   "12",
-  "14",
-  "16",
-  "18",
-  "20",
 ];
 
-const BUDGET_PRESETS: Array<{ label: string; cents: number }> = [
-  { label: "UNDER $100", cents: 10000 },
-  { label: "UNDER $150", cents: 15000 },
-  { label: "UNDER $250", cents: 25000 },
+const BUDGET_TIERS: Array<{
+  id: BudgetTierId;
+  label: string;
+  sublabel: string;
+  minCents: number | null;
+  maxCents: number | null;
+}> = [
+  {
+    id: "under-50",
+    label: "Under $50",
+    sublabel: "Everyday finds",
+    minCents: null,
+    maxCents: 5000,
+  },
+  {
+    id: "50-150",
+    label: "$50–$150",
+    sublabel: "Sweet spot",
+    minCents: 5000,
+    maxCents: 15000,
+  },
+  {
+    id: "150-plus",
+    label: "$150+",
+    sublabel: "Investment pieces",
+    minCents: 15000,
+    maxCents: null,
+  },
 ];
 
-const SEASON_OPTIONS: Array<{ value: SeasonOption; label: string }> = [
-  { value: "", label: "AUTO (CURRENT)" },
-  { value: "winter", label: "WINTER" },
-  { value: "spring", label: "SPRING" },
-  { value: "summer", label: "SUMMER" },
-  { value: "fall", label: "FALL" },
+const CURATED_BRANDS = [
+  "Zara",
+  "Anthropologie",
+  "Aritzia",
+  "Lululemon",
+  "Ralph Lauren",
+  "Alo Yoga",
 ];
+
+function inferBudgetTier(
+  minCents: number | null | undefined,
+  maxCents: number | null | undefined
+): BudgetTierId {
+  if (maxCents === 5000) return "under-50";
+  if (maxCents === 15000) return "50-150";
+  if (minCents === 15000 && !maxCents) return "150-plus";
+  if (typeof maxCents === "number" && maxCents > 0) {
+    if (maxCents <= 5000) return "under-50";
+    if (maxCents <= 15000) return "50-150";
+    return "150-plus";
+  }
+  return "";
+}
+
+function formatBrandDisplay(brand: string): string {
+  const match = CURATED_BRANDS.find(
+    (b) => b.toUpperCase() === brand.trim().toUpperCase()
+  );
+  if (match) return match;
+  return brand
+    .trim()
+    .split(/\s+/)
+    .map((w) => (w ? w[0].toUpperCase() + w.slice(1).toLowerCase() : ""))
+    .join(" ");
+}
 
 export default function BoardOnboarding({
-  initialName,
   initialProfile,
-  catalogBrands,
   visionConfigured,
 }: BoardOnboardingProps) {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [name, setName] = useState(initialName);
-  const [styleLean, setStyleLean] = useState<StyleLean>(
-    initialProfile.styleLean || ""
-  );
-  const [favoredBrands, setFavoredBrands] = useState<string[]>(
-    initialProfile.favoredBrands || []
-  );
-  const [preferredSize, setPreferredSize] = useState<string>(
-    initialProfile.preferredSize || ""
-  );
-  const [preferredSeason, setPreferredSeason] = useState<SeasonOption>(
-    initialProfile.preferredSeason || ""
-  );
-  const [preferFastDelivery, setPreferFastDelivery] = useState<boolean>(
-    Boolean(initialProfile.preferFastDelivery)
-  );
-  const [deliveryZip, setDeliveryZip] = useState<string>(
-    initialProfile.deliveryZip || ""
-  );
-  const [budgetDollars, setBudgetDollars] = useState<string>(
-    initialProfile.maxBudgetCents
-      ? String(Math.round(initialProfile.maxBudgetCents / 100))
-      : ""
-  );
-  const [customBudgetMode, setCustomBudgetMode] = useState<boolean>(() => {
-    const d = initialProfile.maxBudgetCents
-      ? String(Math.round(initialProfile.maxBudgetCents / 100))
-      : "";
-    return Boolean(d) && !["100", "150", "250"].includes(d);
-  });
-  const [brandSearch, setBrandSearch] = useState("");
-  const [customBrandInput, setCustomBrandInput] = useState("");
+  const [step, setStep] = useState<WizardStep>(1);
 
+  // Step 1: Vibe (Photo upload only)
   const [photos, setPhotos] = useState<SelectedPhoto[]>([]);
   const [photosUsedCount, setPhotosUsedCount] = useState<number>(0);
-  const [instagramInput, setInstagramInput] = useState(
-    (initialProfile.instagramLinks || []).join(", ")
-  );
-  const [pinterestUrl, setPinterestUrl] = useState(
-    initialProfile.pinterestUrl || ""
-  );
-  const [linkCheckLoading, setLinkCheckLoading] = useState(false);
-  const [linkReport, setLinkReport] = useState<{
-    pinterest: LinkStatus | null;
-    instagram: LinkStatus | null;
-  } | null>(null);
-
   const [summary, setSummary] = useState<BoardTagSummary>(
     initialProfile.boardSummary
   );
-  const [customInputs, setCustomInputs] = useState<Record<keyof BoardTagSummary, string>>({
-    color: "",
-    style: "",
-    category: "",
-    silhouette: "",
-  });
+  const [analyzing, setAnalyzing] = useState(false);
 
-  const [boardStatus, setBoardStatus] = useState<TasteProfile["boardStatus"]>(
-    initialProfile.boardStatus
+  // Step 2: Fit (Multi-select clothing sizes + shoe size dropdown)
+  const [clothingSizes, setClothingSizes] = useState<string[]>(() => {
+    if (
+      Array.isArray(initialProfile.clothingSizes) &&
+      initialProfile.clothingSizes.length > 0
+    ) {
+      return Array.from(
+        new Set(
+          initialProfile.clothingSizes
+            .map((s) => s.trim().toUpperCase())
+            .filter(Boolean)
+        )
+      );
+    }
+    return initialProfile.preferredSize
+      ? [initialProfile.preferredSize.trim().toUpperCase()]
+      : [];
+  });
+  const [shoeSize, setShoeSize] = useState<string>(initialProfile.shoeSize || "");
+
+  // Step 3: Budget & Brands
+  const [budgetTier, setBudgetTier] = useState<BudgetTierId>(() =>
+    inferBudgetTier(initialProfile.minBudgetCents, initialProfile.maxBudgetCents)
   );
+  const [favoredBrands, setFavoredBrands] = useState<string[]>(() =>
+    Array.from(
+      new Set(
+        (initialProfile.favoredBrands || [])
+          .map((b) => b.trim().toUpperCase())
+          .filter(Boolean)
+      )
+    )
+  );
+
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [analyzing, setAnalyzing] = useState(false);
   const [saving, setSaving] = useState(false);
 
   // Clean up object URLs on unmount
@@ -208,7 +186,7 @@ export default function BoardOnboarding({
     const combined = [...photos];
     for (const file of chosen) {
       if (combined.length >= MAX_FILES) {
-        setError(`You can select up to ${MAX_FILES} photos at a time.`);
+        setError(`You can upload up to ${MAX_FILES} screenshots.`);
         break;
       }
       if (!ALLOWED_TYPES.has(file.type)) {
@@ -238,11 +216,11 @@ export default function BoardOnboarding({
     });
   };
 
-  const handleAnalyzePhotos = async () => {
-    if (photos.length === 0 || analyzing) return;
+  const analyzeSelectedPhotos = async (): Promise<boolean> => {
+    if (photos.length === 0 || analyzing) return true;
     setAnalyzing(true);
     setError(null);
-    setStatusMsg("Analyzing selected photos in memory (discarded right after)...");
+    setStatusMsg("Reading your screenshots in memory (discarded right after)...");
 
     try {
       const formData = new FormData();
@@ -255,65 +233,54 @@ export default function BoardOnboarding({
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Analysis failed. Retry, edit tags below, or skip.");
+        setError(data.error || "Could not analyze photos right now. You can retry or continue.");
         setStatusMsg(null);
-        setAnalyzing(false);
-        return;
+        return false;
       }
 
       setSummary((prev) => ({
-        style: Array.from(new Set([...prev.style, ...data.profile.boardSummary.style])),
-        color: Array.from(new Set([...prev.color, ...data.profile.boardSummary.color])),
+        style: Array.from(new Set([...prev.style, ...(data.profile?.boardSummary?.style || [])])),
+        color: Array.from(new Set([...prev.color, ...(data.profile?.boardSummary?.color || [])])),
         category: Array.from(
-          new Set([...prev.category, ...data.profile.boardSummary.category])
+          new Set([...prev.category, ...(data.profile?.boardSummary?.category || [])])
         ),
         silhouette: Array.from(
-          new Set([...prev.silhouette, ...data.profile.boardSummary.silhouette])
+          new Set([...prev.silhouette, ...(data.profile?.boardSummary?.silhouette || [])])
         ),
       }));
-      setBoardStatus(data.profile.boardStatus);
-      setPhotosUsedCount(data.analyzedPhotoCount || photos.length);
+      const count = data.analyzedPhotoCount || photos.length;
+      setPhotosUsedCount((c) => c + count);
       photos.forEach((p) => URL.revokeObjectURL(p.previewUrl));
       setPhotos([]);
       setStatusMsg(
         data.warning ||
-          `Analyzed ${data.analyzedPhotoCount || 1} photo(s) via ${data.provider === "gemini" ? "Gemini Vision" : data.provider} and discarded raw files.`
+          `Extracted your vibe from ${count} look${count === 1 ? "" : "s"} (${visionConfigured ? "Gemini Vision" : "local"}).`
       );
+      return true;
     } catch {
-      setError("Network error while analyzing photos. Retry or edit tags below.");
+      setError("Network error while analyzing photos. Retry or continue to Fit.");
       setStatusMsg(null);
+      return false;
     } finally {
       setAnalyzing(false);
     }
   };
 
-  const handleCheckLinks = async () => {
-    const igList = instagramInput
-      .split(/[\n,]+/)
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .slice(0, 5);
-    if (!pinterestUrl.trim() && igList.length === 0) return;
-
-    setLinkCheckLoading(true);
+  const handleNextFromVibe = async () => {
     setError(null);
-    try {
-      const res = await fetch("/api/onboarding/board", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "check-links",
-          pinterestUrl: pinterestUrl.trim(),
-          instagramLinks: igList,
-        }),
-      });
-      const data = await res.json();
-      if (res.ok && data.sources) {
-        setLinkReport(data.sources);
-      }
-    } finally {
-      setLinkCheckLoading(false);
+    if (photos.length > 0) {
+      await analyzeSelectedPhotos();
     }
+    setStep(2);
+  };
+
+  const toggleClothingSize = (size: string) => {
+    const normalized = size.trim().toUpperCase();
+    setClothingSizes((prev) =>
+      prev.includes(normalized)
+        ? prev.filter((s) => s !== normalized)
+        : [...prev, normalized]
+    );
   };
 
   const toggleBrand = (brand: string) => {
@@ -322,58 +289,17 @@ export default function BoardOnboarding({
     setFavoredBrands((prev) =>
       prev.includes(normalized)
         ? prev.filter((b) => b !== normalized)
-        : [...prev, normalized].slice(0, 30)
+        : [...prev, normalized]
     );
   };
 
-  const addCustomBrands = () => {
-    const entries = customBrandInput
-      .split(/[\n,]+/)
-      .map((s) => s.trim().toUpperCase())
-      .filter(Boolean);
-    if (entries.length === 0) return;
-    setFavoredBrands((prev) =>
-      Array.from(new Set([...prev, ...entries])).slice(0, 30)
-    );
-    setCustomBrandInput("");
-  };
-
-  const toggleTag = (bucket: keyof BoardTagSummary, tag: string) => {
-    setSummary((prev) => {
-      const current = prev[bucket];
-      const next = current.includes(tag)
-        ? current.filter((t) => t !== tag)
-        : [...current, tag];
-      return { ...prev, [bucket]: next };
-    });
-  };
-
-  const addCustomTag = (bucket: keyof BoardTagSummary) => {
-    const clean = normalizeTag(customInputs[bucket]);
-    if (!clean) return;
-    setSummary((prev) => ({
-      ...prev,
-      [bucket]: prev[bucket].includes(clean)
-        ? prev[bucket]
-        : [...prev[bucket], clean].slice(0, 12),
-    }));
-    setCustomInputs((prev) => ({ ...prev, [bucket]: "" }));
-  };
-
-  const handleSaveProfile = async () => {
+  const handleFinish = async () => {
     setSaving(true);
     setError(null);
-    const parsedInstagram = instagramInput
-      .split(/[\n,]+/)
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .slice(0, 5);
 
-    const parsedBudgetNum = Number(budgetDollars.replace(/[^0-9.]/g, ""));
-    const maxBudgetCents =
-      budgetDollars.trim() && Number.isFinite(parsedBudgetNum) && parsedBudgetNum >= 1
-        ? Math.round(parsedBudgetNum * 100)
-        : null;
+    const selectedTier = BUDGET_TIERS.find((t) => t.id === budgetTier);
+    const minBudgetCents = selectedTier ? selectedTier.minCents : null;
+    const maxBudgetCents = selectedTier ? selectedTier.maxCents : null;
 
     try {
       const res = await fetch("/api/onboarding/board", {
@@ -381,35 +307,33 @@ export default function BoardOnboarding({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "save-tags",
-          name: name.trim() || undefined,
-          styleLean,
           favoredBrands,
-          preferredSize: preferredSize.trim(),
-          preferredSeason,
+          clothingSizes,
+          preferredSize: clothingSizes[0] || "",
+          shoeSize,
+          minBudgetCents,
           maxBudgetCents,
-          preferFastDelivery,
-          deliveryZip: preferFastDelivery ? deliveryZip.trim() : "",
-          instagramLinks: parsedInstagram,
-          pinterestUrl: pinterestUrl.trim(),
           summary,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Could not save your style profile.");
+        setError(data.error || "Could not save your profile.");
         setSaving(false);
         return;
       }
-      setBoardStatus(data.profile.boardStatus);
+
       try {
-        window.sessionStorage.removeItem(`dressvo:discover-session:${initialProfile.userId}`);
+        window.sessionStorage.removeItem(
+          `dressvo:discover-session:${initialProfile.userId}`
+        );
       } catch {
-        // Ignore
+        // Ignore storage errors
       }
       router.push("/discover");
       router.refresh();
     } catch {
-      setError("Network error saving style profile.");
+      setError("Network error saving your profile. Please try again.");
       setSaving(false);
     }
   };
@@ -424,39 +348,29 @@ export default function BoardOnboarding({
     router.refresh();
   };
 
-  const handleClearBoard = async () => {
-    setSaving(true);
-    setError(null);
-    try {
-      const res = await fetch("/api/onboarding/board", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "clear" }),
-      });
-      if (res.ok) {
-        setSummary({ style: [], color: [], category: [], silhouette: [] });
-        setBoardStatus("none");
-        setPhotosUsedCount(0);
-        setStatusMsg("Board tags cleared. Your swipe history remains intact.");
-      }
-    } finally {
-      setSaving(false);
-    }
+  const vibeTags = Array.from(
+    new Set([...summary.style, ...summary.color, ...summary.silhouette])
+  ).slice(0, 10);
+
+  const stepMeta: Record<WizardStep, { num: string; title: string; subtitle: string }> = {
+    1: {
+      num: "STEP 1 OF 3 · VIBE",
+      title: "SHOW US YOUR VIBE.",
+      subtitle: "Upload screenshots of looks you love from Pinterest or Instagram.",
+    },
+    2: {
+      num: "STEP 2 OF 3 · FIT",
+      title: "PICK YOUR SIZES.",
+      subtitle: "Tap every clothing size you wear so we match your fit.",
+    },
+    3: {
+      num: "STEP 3 OF 3 · BUDGET & BRANDS",
+      title: "SET YOUR RANGE.",
+      subtitle: "Pick your target price range and favorite labels.",
+    },
   };
 
-  const catalogBrandSet = new Set(catalogBrands);
-  const allBrands = Array.from(
-    new Set([...catalogBrands, ...INSPIRATION_BRANDS, ...favoredBrands])
-  );
-  const filteredBrands = allBrands.filter((b) =>
-    b.toLowerCase().includes(brandSearch.trim().toLowerCase())
-  );
-
-  const totalTags =
-    summary.style.length +
-    summary.color.length +
-    summary.category.length +
-    summary.silhouette.length;
+  const currentMeta = stepMeta[step];
 
   return (
     <div className="viewport-shell">
@@ -473,34 +387,57 @@ export default function BoardOnboarding({
           </button>
         </header>
 
-        <div className="intro-strip">
+        {/* Progress Bar */}
+        <div
+          aria-label={`Onboarding step ${step} of 3`}
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(3, 1fr)",
+            gap: 6,
+            marginBottom: 14,
+          }}
+        >
+          {([1, 2, 3] as WizardStep[]).map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => setStep(s)}
+              aria-label={`Go to step ${s}`}
+              style={{
+                height: 4,
+                border: "none",
+                padding: 0,
+                cursor: "pointer",
+                background: s <= step ? "var(--ink, #12151c)" : "rgba(18,21,28,0.14)",
+                transition: "background 180ms ease",
+              }}
+            />
+          ))}
+        </div>
+
+        <div className="intro-strip" style={{ marginBottom: 12 }}>
           <div>
-            <p className="section-num">(01) STYLE PROFILE</p>
-            <h1 className="headline">TEACH DRESSVO YOUR EYE.</h1>
+            <p className="section-num">{currentMeta.num}</p>
+            <h1 className="headline">{currentMeta.title}</h1>
+            <p className="field-hint" style={{ marginTop: 6 }}>
+              {currentMeta.subtitle}
+            </p>
           </div>
         </div>
 
         <section className="swipe-window">
           <div className="window-bar">
             <span className="window-brand">
-              <span className="sq-dot" aria-hidden="true" /> ONBOARDING
+              <span className="sq-dot" aria-hidden="true" />
+              {step === 1 ? "01 · VIBE" : step === 2 ? "02 · FIT" : "03 · BUDGET & BRANDS"}
             </span>
-            <span>{boardStatus === "analyzed" ? "SAVED" : "EDITABLE ANYTIME"}</span>
+            <span>{step}/3</span>
           </div>
 
-          <div className="window-body" style={{ gap: 14 }}>
+          <div className="window-body" style={{ gap: 16 }}>
             {error && (
               <div className="inline-notice inline-notice--error" role="alert">
                 <span>{error}</span>
-                {photos.length > 0 && (
-                  <button
-                    type="button"
-                    className="filter-clear-btn"
-                    onClick={handleAnalyzePhotos}
-                  >
-                    RETRY
-                  </button>
-                )}
               </div>
             )}
 
@@ -510,508 +447,416 @@ export default function BoardOnboarding({
               </div>
             )}
 
-            {/* 01 · Choose Photos (Main Visual Input on Mobile) */}
-            <div className="field-group">
-              <span className="field-label">01 · Visual Inspiration (Main Input)</span>
-              <p className="field-hint">
-                Select Pinterest screenshots, saved pins, or outfit photos from your photo library (up to 5 photos, 5 MB each). Analyzed in memory and discarded right after.
-              </p>
+            {/* STEP 1: VIBE (Visual Inspiration — Photo Upload ONLY) */}
+            {step === 1 && (
+              <div className="field-group" style={{ gap: 12 }}>
+                <input
+                  ref={fileInputRef}
+                  id="board-upload"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  multiple
+                  onChange={onFileSelect}
+                  className="sr-only-input"
+                />
 
-              <input
-                ref={fileInputRef}
-                id="board-upload"
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                multiple
-                onChange={onFileSelect}
-                className="sr-only-input"
-              />
+                <button
+                  type="button"
+                  className="dressvo-btn dressvo-btn--solid"
+                  onClick={openPhotoPicker}
+                  style={{ minHeight: 52 }}
+                >
+                  UPLOAD LOOK SCREENSHOTS ({photos.length}/{MAX_FILES})
+                </button>
 
-              <button
-                type="button"
-                className="dressvo-btn dressvo-btn--solid"
-                onClick={openPhotoPicker}
-              >
-                CHOOSE PHOTOS ({photos.length}/{MAX_FILES})
-              </button>
+                <p className="field-hint" style={{ margin: 0 }}>
+                  Upload screenshots of looks you love from Pinterest or Instagram. Up to 5 photos — analyzed in memory and discarded right after.
+                </p>
 
-              {photos.length > 0 && (
-                <>
-                  <div className="photo-thumb-grid" aria-label="Selected photos">
-                    {photos.map((item) => (
-                      <div key={item.id} className="photo-thumb-item">
-                        <img
-                          src={item.previewUrl}
-                          alt={item.file.name}
-                          className="photo-thumb-img"
-                        />
-                        <button
-                          type="button"
-                          className="photo-thumb-remove"
-                          onClick={() => removePhoto(item.id)}
-                          aria-label={`Remove ${item.file.name}`}
-                        >
-                          ×
-                        </button>
-                      </div>
-                    ))}
+                {photos.length > 0 && (
+                  <>
+                    <div className="photo-thumb-grid" aria-label="Selected screenshots">
+                      {photos.map((item) => (
+                        <div key={item.id} className="photo-thumb-item">
+                          <img
+                            src={item.previewUrl}
+                            alt={item.file.name}
+                            className="photo-thumb-img"
+                          />
+                          <button
+                            type="button"
+                            className="photo-thumb-remove"
+                            onClick={() => removePhoto(item.id)}
+                            aria-label={`Remove ${item.file.name}`}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      className="dressvo-btn dressvo-btn--outline"
+                      disabled={analyzing}
+                      onClick={() => {
+                        void analyzeSelectedPhotos();
+                      }}
+                    >
+                      {analyzing
+                        ? "ANALYZING YOUR VIBE..."
+                        : `ANALYZE ${photos.length} PHOTO${photos.length === 1 ? "" : "S"} NOW`}
+                    </button>
+                  </>
+                )}
+
+                {(photosUsedCount > 0 || vibeTags.length > 0) && (
+                  <div
+                    style={{
+                      border: "1px solid var(--line, rgba(18,21,28,0.12))",
+                      padding: 12,
+                      display: "grid",
+                      gap: 8,
+                    }}
+                  >
+                    <span className="section-num">
+                      DETECTED VIBE {photosUsedCount > 0 ? `(${photosUsedCount} ANALYZED)` : ""}
+                    </span>
+                    <div className="tag-list">
+                      {vibeTags.map((tag) => (
+                        <span key={tag} className="tag-chip is-selected">
+                          {tag.toUpperCase()}
+                        </span>
+                      ))}
+                    </div>
                   </div>
+                )}
+
+                <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
                   <button
                     type="button"
-                    className="dressvo-btn dressvo-btn--outline"
+                    className="dressvo-btn dressvo-btn--solid"
                     disabled={analyzing}
-                    onClick={handleAnalyzePhotos}
+                    onClick={handleNextFromVibe}
                   >
                     {analyzing
-                      ? "ANALYZING PHOTOS..."
-                      : `ANALYZE ${photos.length} PHOTO${photos.length === 1 ? "" : "S"} →`}
+                      ? "READING PHOTOS..."
+                      : photos.length > 0
+                        ? "ANALYZE & CONTINUE TO FIT →"
+                        : "NEXT: FIT →"}
                   </button>
-                </>
-              )}
+                </div>
+              </div>
+            )}
 
-              {/* Sources Used Ledger */}
-              {(photosUsedCount > 0 || linkReport) && (
-                <div className="sources-ledger" aria-live="polite">
-                  <span className="section-num">SOURCES USED</span>
-                  {photosUsedCount > 0 && (
-                    <p className="source-row source-row--ok">
-                      ✓ PHOTOS: Used ({photosUsedCount} analyzed via{" "}
-                      {visionConfigured ? "Gemini Vision" : "local analysis"}).
-                    </p>
-                  )}
-                  {linkReport?.pinterest && (
-                    <p
-                      className={`source-row ${
-                        linkReport.pinterest.readable ? "source-row--ok" : "source-row--warn"
-                      }`}
-                    >
-                      {linkReport.pinterest.readable ? "✓" : "×"} PINTEREST LINK:{" "}
-                      {linkReport.pinterest.reason}{" "}
-                      {!linkReport.pinterest.readable && (
-                        <button
-                          type="button"
-                          className="filter-clear-btn"
-                          onClick={openPhotoPicker}
-                        >
-                          CHOOSE PHOTOS
-                        </button>
-                      )}
-                    </p>
-                  )}
-                  {linkReport?.instagram && (
-                    <p className="source-row source-row--warn">
-                      × INSTAGRAM: {linkReport.instagram.reason}{" "}
+            {/* STEP 2: FIT (Multi-select clothing sizes + Shoe size dropdown) */}
+            {step === 2 && (
+              <div style={{ display: "grid", gap: 18 }}>
+                <div className="field-group">
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
+                    <span className="field-label">
+                      Clothing Sizes{" "}
+                      {clothingSizes.length > 0
+                        ? `(${clothingSizes.join(", ")})`
+                        : "(Tap all that fit)"}
+                    </span>
+                    {clothingSizes.length > 0 && (
                       <button
                         type="button"
                         className="filter-clear-btn"
-                        onClick={openPhotoPicker}
+                        onClick={() => setClothingSizes([])}
                       >
-                        CHOOSE PHOTOS
+                        CLEAR
                       </button>
-                    </p>
-                  )}
-                </div>
-              )}
+                    )}
+                  </div>
 
-              {/* Optional Pinterest Link & Instagram Handle */}
-              <div className="optional-links-box">
-                <span className="section-num">OPTIONAL LINKS (REFERENCE ONLY)</span>
-                <input
-                  id="onboarding-pin-url"
-                  type="url"
-                  className="dressvo-input"
-                  placeholder="Pinterest board link (optional)"
-                  value={pinterestUrl}
-                  onChange={(e) => setPinterestUrl(e.target.value)}
-                />
-                <input
-                  id="onboarding-ig"
-                  type="text"
-                  className="dressvo-input"
-                  placeholder="Instagram handle (optional, e.g. @thefrankieshop)"
-                  value={instagramInput}
-                  onChange={(e) => setInstagramInput(e.target.value)}
-                />
-                {(pinterestUrl.trim() || instagramInput.trim()) && (
+                  <div
+                    role="group"
+                    aria-label="Letter clothing sizes"
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(5, 1fr)",
+                      gap: 8,
+                    }}
+                  >
+                    {LETTER_SIZES.map((sz) => {
+                      const active = clothingSizes.includes(sz);
+                      return (
+                        <button
+                          key={sz}
+                          type="button"
+                          className={`tag-chip ${active ? "is-selected" : ""}`}
+                          aria-pressed={active}
+                          onClick={() => toggleClothingSize(sz)}
+                          style={{
+                            minHeight: 44,
+                            justifyContent: "center",
+                            fontWeight: active ? 700 : 500,
+                          }}
+                        >
+                          {sz}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div
+                    role="group"
+                    aria-label="Numeric clothing sizes"
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(5, 1fr)",
+                      gap: 8,
+                      marginTop: 8,
+                    }}
+                  >
+                    {NUMERIC_SIZES.map((sz) => {
+                      const active = clothingSizes.includes(sz);
+                      return (
+                        <button
+                          key={sz}
+                          type="button"
+                          className={`tag-chip ${active ? "is-selected" : ""}`}
+                          aria-pressed={active}
+                          onClick={() => toggleClothingSize(sz)}
+                          style={{
+                            minHeight: 44,
+                            justifyContent: "center",
+                            fontWeight: active ? 700 : 500,
+                          }}
+                        >
+                          {sz}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="field-group">
+                  <label className="field-label" htmlFor="onboarding-shoe-size">
+                    Shoe Size (US)
+                  </label>
+                  <select
+                    id="onboarding-shoe-size"
+                    className="dressvo-input"
+                    value={shoeSize}
+                    onChange={(e) => setShoeSize(e.target.value)}
+                    style={{ minHeight: 46 }}
+                  >
+                    <option value="">Select shoe size (optional)</option>
+                    {SHOE_SIZES.map((sz) => (
+                      <option key={sz} value={sz}>
+                        US {sz}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "1fr 2fr",
+                    gap: 8,
+                    marginTop: 4,
+                  }}
+                >
                   <button
                     type="button"
                     className="dressvo-btn dressvo-btn--outline"
-                    style={{ minHeight: 36, fontSize: 10.5 }}
-                    disabled={linkCheckLoading}
-                    onClick={handleCheckLinks}
+                    onClick={() => setStep(1)}
                   >
-                    {linkCheckLoading ? "CHECKING LINKS..." : "CHECK LINK ACCESS"}
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* 02 · Name & Style Direction */}
-            <div className="onboarding-divider">
-              <div className="field-group">
-                <label className="field-label" htmlFor="onboarding-name">
-                  02 · Your Name
-                </label>
-                <input
-                  id="onboarding-name"
-                  type="text"
-                  className="dressvo-input"
-                  placeholder="Your name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                />
-              </div>
-
-              <div className="field-group">
-                <span className="field-label">Style Direction</span>
-                <div
-                  className="lean-grid"
-                  role="group"
-                  aria-label="Masculine or feminine style"
-                >
-                  {LEAN_OPTIONS.map((opt) => {
-                    const active = styleLean === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        className={`lean-btn ${active ? "is-selected" : ""}`}
-                        aria-pressed={active}
-                        onClick={() => setStyleLean(active ? "" : opt.value)}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="field-group">
-                <span className="field-label">
-                  Size (Optional{preferredSize ? ` · ${preferredSize}` : " · Any"})
-                </span>
-                <p className="field-hint">
-                  When set, Discover only shows items verified in stock in your size. Leave unselected to skip.
-                </p>
-                <div className="tag-list" role="group" aria-label="Preferred clothing size">
-                  {SIZE_OPTIONS.map((sz) => {
-                    const active = preferredSize.toUpperCase() === sz;
-                    return (
-                      <button
-                        key={sz}
-                        type="button"
-                        className={`tag-chip ${active ? "is-selected" : ""}`}
-                        aria-pressed={active}
-                        onClick={() => setPreferredSize(active ? "" : sz)}
-                      >
-                        {sz}
-                      </button>
-                    );
-                  })}
-                  {preferredSize && (
-                    <button
-                      type="button"
-                      className="filter-clear-btn"
-                      onClick={() => setPreferredSize("")}
-                    >
-                      SKIP SIZE
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="field-group">
-                <label className="field-label" htmlFor="onboarding-budget">
-                  Max budget per item ({budgetDollars ? `Under $${budgetDollars}` : "No limit"})
-                </label>
-                <p className="field-hint">
-                  Enforced in Discover and Ask the Stylist. Higher prices only appear if you change this cap.
-                </p>
-                <div className="tag-list" role="group" aria-label="Max budget per item">
-                  {BUDGET_PRESETS.map((b) => {
-                    const dollars = String(b.cents / 100);
-                    const active = !customBudgetMode && budgetDollars === dollars;
-                    return (
-                      <button
-                        key={b.label}
-                        type="button"
-                        className={`tag-chip ${active ? "is-selected" : ""}`}
-                        aria-pressed={active}
-                        onClick={() => {
-                          setCustomBudgetMode(false);
-                          setBudgetDollars(dollars);
-                        }}
-                      >
-                        {b.label}
-                      </button>
-                    );
-                  })}
-                  <button
-                    type="button"
-                    className={`tag-chip ${customBudgetMode ? "is-selected" : ""}`}
-                    aria-pressed={customBudgetMode}
-                    onClick={() => setCustomBudgetMode(true)}
-                  >
-                    CUSTOM
+                    ← BACK
                   </button>
                   <button
                     type="button"
-                    className={`tag-chip ${!customBudgetMode && !budgetDollars ? "is-selected" : ""}`}
-                    aria-pressed={!customBudgetMode && !budgetDollars}
-                    onClick={() => {
-                      setCustomBudgetMode(false);
-                      setBudgetDollars("");
+                    className="dressvo-btn dressvo-btn--solid"
+                    onClick={() => setStep(3)}
+                  >
+                    NEXT: BUDGET & BRANDS →
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 3: BUDGET & BRANDS */}
+            {step === 3 && (
+              <div style={{ display: "grid", gap: 18 }}>
+                <div className="field-group">
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
                     }}
                   >
-                    NO LIMIT
-                  </button>
-                </div>
-                {customBudgetMode && (
-                  <input
-                    id="onboarding-budget"
-                    type="number"
-                    min={1}
-                    max={50000}
-                    step={1}
-                    inputMode="numeric"
-                    className="dressvo-input"
-                    placeholder="Enter max price in USD (e.g. 180)"
-                    value={budgetDollars}
-                    onChange={(e) => setBudgetDollars(e.target.value)}
-                  />
-                )}
-              </div>
-
-              <div className="field-group">
-                <span className="field-label">
-                  Season ({preferredSeason ? preferredSeason.toUpperCase() : "Auto · Current Season"})
-                </span>
-                <p className="field-hint">
-                  Uses the current season by default, or pick another season if you’re shopping ahead or traveling.
-                </p>
-                <div className="tag-list" role="group" aria-label="Preferred season">
-                  {SEASON_OPTIONS.map((opt) => {
-                    const active = preferredSeason === opt.value;
-                    return (
+                    <span className="field-label">Budget per item</span>
+                    {budgetTier && (
                       <button
-                        key={opt.label}
                         type="button"
-                        className={`tag-chip ${active ? "is-selected" : ""}`}
-                        aria-pressed={active}
-                        onClick={() => setPreferredSeason(opt.value)}
+                        className="filter-clear-btn"
+                        onClick={() => setBudgetTier("")}
                       >
-                        {opt.label}
+                        ANY PRICE
                       </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="field-group">
-                <span className="field-label">Delivery Speed (Optional)</span>
-                <p className="field-hint">
-                  Boosts items with a verified arrival estimate within 7 days when available from the retailer.
-                </p>
-                <div className="tag-list">
-                  <button
-                    type="button"
-                    className={`tag-chip ${preferFastDelivery ? "is-selected" : ""}`}
-                    aria-pressed={preferFastDelivery}
-                    onClick={() => setPreferFastDelivery((prev) => !prev)}
+                    )}
+                  </div>
+                  <div
+                    role="group"
+                    aria-label="Budget range"
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(3, 1fr)",
+                      gap: 8,
+                    }}
                   >
-                    {preferFastDelivery ? "✓ " : ""}PREFER DELIVERY WITHIN 7 DAYS
-                  </button>
-                </div>
-                {preferFastDelivery && (
-                  <input
-                    id="onboarding-zip"
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={10}
-                    className="dressvo-input"
-                    placeholder="Optional US ZIP code (used only to check delivery)"
-                    value={deliveryZip}
-                    onChange={(e) => setDeliveryZip(e.target.value)}
-                  />
-                )}
-              </div>
-            </div>
-
-            {/* 03 · Searchable Multi-Select Favorite Brands */}
-            <div className="onboarding-divider">
-              <span className="field-label">
-                03 · Favorite Brands ({favoredBrands.length})
-              </span>
-              <input
-                type="search"
-                className="dressvo-input"
-                aria-label="Search favorite brands"
-                placeholder="Search US shop-ready & inspiration brands..."
-                value={brandSearch}
-                onChange={(e) => setBrandSearch(e.target.value)}
-              />
-              <div className="tag-grid">
-                {filteredBrands.map((brand) => {
-                  const selected = favoredBrands.includes(brand);
-                  const inCatalog = catalogBrandSet.has(brand);
-                  return (
-                    <button
-                      key={brand}
-                      type="button"
-                      className={`tag-chip ${selected ? "is-selected" : ""}`}
-                      aria-pressed={selected}
-                      onClick={() => toggleBrand(brand)}
-                    >
-                      {brand}
-                      {inCatalog ? " · SHOP" : ""}
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="stylist-bar" style={{ marginBottom: 0 }}>
-                <input
-                  id="onboarding-custom-brand"
-                  type="text"
-                  className="stylist-input"
-                  aria-label="Add your own brand"
-                  placeholder="Add your own brand as inspiration..."
-                  value={customBrandInput}
-                  onChange={(e) => setCustomBrandInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      addCustomBrands();
-                    }
-                  }}
-                />
-                <button
-                  type="button"
-                  className="stylist-submit"
-                  onClick={addCustomBrands}
-                  disabled={!customBrandInput.trim()}
-                >
-                  ADD
-                </button>
-              </div>
-              <p className="field-hint">
-                Brands marked · SHOP are live in the US catalog and boost matching cards; other brands are saved as style inspiration.
-              </p>
-            </div>
-
-            {/* 04 · Colors, Style, Category, Silhouette (each with Add your own) */}
-            <div className="onboarding-divider">
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                }}
-              >
-                <span className="field-label">
-                  04 · Preferences ({totalTags} Selected)
-                </span>
-                {totalTags > 0 && (
-                  <button
-                    type="button"
-                    className="filter-clear-btn"
-                    onClick={handleClearBoard}
-                    disabled={saving}
-                  >
-                    CLEAR ALL
-                  </button>
-                )}
-              </div>
-
-              {(["color", "style", "category", "silhouette"] as const).map(
-                (bucket) => {
-                  const allOptions = Array.from(
-                    new Set([...TAG_VOCABULARY[bucket], ...summary[bucket]])
-                  );
-                  return (
-                    <div key={bucket} className="field-group" style={{ gap: 6 }}>
-                      <span className="section-num">
-                        {bucket.toUpperCase()} ({summary[bucket].length})
-                      </span>
-                      <div className="tag-grid">
-                        {allOptions.map((tag) => {
-                          const selected = summary[bucket].includes(tag);
-                          return (
-                            <button
-                              key={tag}
-                              type="button"
-                              className={`tag-chip ${
-                                bucket === "color" ? "tag-chip--swatch" : ""
-                              } ${selected ? "is-selected" : ""}`}
-                              aria-pressed={selected}
-                              onClick={() => toggleTag(bucket, tag)}
-                            >
-                              {bucket === "color" && (
-                                <span
-                                  className="swatch-dot"
-                                  style={{
-                                    backgroundColor:
-                                      COLOR_SWATCHES[tag] || "#8F96A3",
-                                  }}
-                                  aria-hidden="true"
-                                />
-                              )}
-                              <span>{tag.replace(/-/g, " ")}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <div className="stylist-bar" style={{ marginBottom: 0 }}>
-                        <input
-                          type="text"
-                          className="stylist-input"
-                          aria-label={`Add your own ${bucket}`}
-                          placeholder={`Add your own ${bucket}...`}
-                          value={customInputs[bucket]}
-                          onChange={(e) =>
-                            setCustomInputs((prev) => ({
-                              ...prev,
-                              [bucket]: e.target.value,
-                            }))
-                          }
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") {
-                              e.preventDefault();
-                              addCustomTag(bucket);
-                            }
-                          }}
-                        />
+                    {BUDGET_TIERS.map((tier) => {
+                      const active = budgetTier === tier.id;
+                      return (
                         <button
+                          key={tier.id}
                           type="button"
-                          className="stylist-submit"
-                          disabled={!customInputs[bucket].trim()}
-                          onClick={() => addCustomTag(bucket)}
+                          className={`tag-chip ${active ? "is-selected" : ""}`}
+                          aria-pressed={active}
+                          onClick={() =>
+                            setBudgetTier(active ? "" : tier.id)
+                          }
+                          style={{
+                            minHeight: 54,
+                            flexDirection: "column",
+                            justifyContent: "center",
+                            gap: 2,
+                            padding: "8px 6px",
+                          }}
                         >
-                          ADD
+                          <span style={{ fontWeight: 700, fontSize: 12 }}>
+                            {tier.label}
+                          </span>
+                          <span style={{ fontSize: 9.5, opacity: 0.78 }}>
+                            {tier.sublabel}
+                          </span>
                         </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="field-group">
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
+                    <span className="field-label">
+                      Favorite Brands ({favoredBrands.length} selected)
+                    </span>
+                    {favoredBrands.length > 0 && (
+                      <button
+                        type="button"
+                        className="filter-clear-btn"
+                        onClick={() => setFavoredBrands([])}
+                      >
+                        CLEAR
+                      </button>
+                    )}
+                  </div>
+                  <div
+                    role="group"
+                    aria-label="Curated favorite brands"
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(2, 1fr)",
+                      gap: 8,
+                    }}
+                  >
+                    {CURATED_BRANDS.map((brand) => {
+                      const normalized = brand.toUpperCase();
+                      const active = favoredBrands.includes(normalized);
+                      return (
+                        <button
+                          key={brand}
+                          type="button"
+                          className={`tag-chip ${active ? "is-selected" : ""}`}
+                          aria-pressed={active}
+                          onClick={() => toggleBrand(brand)}
+                          style={{
+                            minHeight: 46,
+                            justifyContent: "space-between",
+                            padding: "0 12px",
+                            fontWeight: active ? 700 : 500,
+                          }}
+                        >
+                          <span>{brand}</span>
+                          <span aria-hidden="true">{active ? "✓" : "+"}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Persistent Selected Brands List */}
+                  {favoredBrands.length > 0 && (
+                    <div
+                      aria-label="Selected brands list"
+                      style={{
+                        marginTop: 8,
+                        padding: "10px 12px",
+                        border: "1px solid var(--line, rgba(18,21,28,0.12))",
+                        display: "grid",
+                        gap: 8,
+                      }}
+                    >
+                      <span className="section-num">YOUR BRANDS</span>
+                      <div className="tag-list">
+                        {favoredBrands.map((brand) => (
+                          <button
+                            key={brand}
+                            type="button"
+                            className="tag-chip is-selected"
+                            onClick={() => toggleBrand(brand)}
+                            aria-label={`Remove ${formatBrandDisplay(brand)}`}
+                          >
+                            {formatBrandDisplay(brand)} ×
+                          </button>
+                        ))}
                       </div>
                     </div>
-                  );
-                }
-              )}
-            </div>
+                  )}
+                </div>
 
-            <div className="summary-controls">
-              <button
-                type="button"
-                className="dressvo-btn dressvo-btn--outline"
-                onClick={handleSkip}
-              >
-                SKIP
-              </button>
-              <button
-                type="button"
-                className="dressvo-btn dressvo-btn--solid"
-                disabled={saving}
-                onClick={handleSaveProfile}
-              >
-                {saving ? "SAVING..." : "SAVE & START SWIPING →"}
-              </button>
-            </div>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "1fr 2fr",
+                    gap: 8,
+                    marginTop: 4,
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="dressvo-btn dressvo-btn--outline"
+                    disabled={saving}
+                    onClick={() => setStep(2)}
+                  >
+                    ← BACK
+                  </button>
+                  <button
+                    type="button"
+                    className="dressvo-btn dressvo-btn--solid"
+                    disabled={saving}
+                    onClick={handleFinish}
+                  >
+                    {saving ? "SAVING PROFILE..." : "START SWIPING →"}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </section>
       </main>

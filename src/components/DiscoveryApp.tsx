@@ -124,6 +124,8 @@ export default function DiscoveryApp({
   );
   const [batchOffset, setBatchOffset] = useState<number>(0);
   const [loadingMore, setLoadingMore] = useState<boolean>(false);
+  const [hasMoreItems, setHasMoreItems] = useState<boolean>(true);
+  const prefetchingRef = useRef<boolean>(false);
   const [savedItems, setSavedItems] = useState<Product[]>(initialSavedItems);
   const [preferredSize, setPreferredSize] = useState<string>(initialPreferredSize);
   const [maxBudgetCents, setMaxBudgetCents] = useState<number | null>(
@@ -661,12 +663,19 @@ export default function DiscoveryApp({
               prev ? prev.filter((p) => p.id !== target.id) : prev
             );
           } else {
-            // Finite deck: advance locally within the current batch (no live search per swipe)
-            const remaining = deck.filter((p) => p.id !== target.id);
-            setDeck(remaining);
-            if (remaining.length === 0 && !feedbackSubmitted && !feedbackSkipped) {
-              setReviewAutoOpen(true);
-            }
+            // Endless feed: pop swiped card cleanly while preserving any background-prefetched cards
+            setDeck((prev) => {
+              const remaining = prev.filter((p) => p.id !== target.id);
+              if (
+                remaining.length === 0 &&
+                !hasMoreItems &&
+                !feedbackSubmitted &&
+                !feedbackSkipped
+              ) {
+                setReviewAutoOpen(true);
+              }
+              return remaining;
+            });
           }
           setExitDir(null);
           setDragDx(0);
@@ -773,6 +782,79 @@ export default function DiscoveryApp({
     }
   }, [canUndo, guestHistory, isBusy, lastDecisionId, lookSession, user]);
 
+  // Endless feed ("Instagram Reels" feel): automatically prefetch the next batch of 10
+  // in the background as the user nears the end of the current stack (<= 4 cards left).
+  const prefetchNextBatch = useCallback(async () => {
+    if (
+      !user ||
+      activeFilters ||
+      lookSession ||
+      prefetchingRef.current ||
+      loadingMore ||
+      !hasMoreItems
+    ) {
+      return;
+    }
+    prefetchingRef.current = true;
+    try {
+      const nextOffset = batchOffset + 1;
+      const res = await fetch("/api/discover", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          excludeIds: shownIds,
+          batchOffset: nextOffset,
+          forceLiveSearch: true,
+          broadenColors: colorsBroadened,
+        }),
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      const incoming: Product[] = Array.isArray(data.deck) ? data.deck : [];
+      setBatchOffset(nextOffset);
+      if (incoming.length === 0) {
+        setHasMoreItems(false);
+        return;
+      }
+      setDeck((prev) => {
+        const existingIds = new Set(prev.map((p) => p.id));
+        const fresh = incoming.filter((p) => !existingIds.has(p.id));
+        if (fresh.length === 0) {
+          setHasMoreItems(false);
+          return prev;
+        }
+        setBatchTotal((bt) => bt + fresh.length);
+        return [...prev, ...fresh];
+      });
+      setShownIds((prev) =>
+        Array.from(new Set([...prev, ...incoming.map((p) => p.id)]))
+      );
+      if (typeof data.totalCatalog === "number") {
+        setTotalCatalog(data.totalCatalog);
+      }
+    } catch {
+      // Background prefetch errors must never interrupt swiping
+    } finally {
+      prefetchingRef.current = false;
+    }
+  }, [
+    activeFilters,
+    batchOffset,
+    colorsBroadened,
+    hasMoreItems,
+    loadingMore,
+    lookSession,
+    shownIds,
+    user,
+  ]);
+
+  useEffect(() => {
+    if (!user || activeFilters || lookSession) return;
+    if (deck.length > 0 && deck.length <= 4 && hasMoreItems) {
+      void prefetchNextBatch();
+    }
+  }, [activeFilters, deck.length, hasMoreItems, lookSession, prefetchNextBatch, user]);
+
   const handleShowMore = useCallback(
     async (broaden = false) => {
       if (!user || loadingMore) return;
@@ -799,11 +881,19 @@ export default function DiscoveryApp({
           setStatusText("SWIPE TO TEACH IT");
           return;
         }
-        if (broaden) setColorsBroadened(true);
+        if (broaden) {
+          setColorsBroadened(true);
+          setHasMoreItems(true);
+        }
         const nextDeck: Product[] = Array.isArray(data.deck) ? data.deck : [];
         setBatchOffset(nextOffset);
-        setDeck(nextDeck);
-        setBatchTotal(nextDeck.length);
+        setDeck((prev) => {
+          const existingIds = new Set(prev.map((p) => p.id));
+          const fresh = nextDeck.filter((p) => !existingIds.has(p.id));
+          return [...prev, ...fresh];
+        });
+        setBatchTotal((bt) => bt + nextDeck.length);
+        setHasMoreItems(nextDeck.length > 0);
         setShownIds((prev) =>
           Array.from(new Set([...prev, ...nextDeck.map((p) => p.id)]))
         );
@@ -818,7 +908,7 @@ export default function DiscoveryApp({
         setEmptyReason(data.emptyReason ?? null);
         setStatusText(
           nextDeck.length > 0
-            ? `BATCH ${nextOffset + 1} · ${nextDeck.length} VERIFIED`
+            ? `LOADED ${nextDeck.length} MORE`
             : "NO MORE MATCHES"
         );
       } catch {
