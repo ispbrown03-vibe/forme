@@ -4,8 +4,8 @@
   --slate-outer: #C8D0DF;
   --window-bg: #E7EAF2;
   --card-bg: #ECEFF6;
-  --forme-red: #D92D1D;
-  --forme-red-dark: #BC2214;
+  --dressvo-red: #D92D1D;
+  --dressvo-red-dark: #BC2214;
   --ink-navy: #0A1240;
   --ink-navy-muted: rgba(10, 18, 64, 0.7);
   --rule-navy: rgba(10, 18, 64, 0.16);
@@ -45,7 +45,7 @@ select {
   font-size: 16px;
 }
 
-/* Tactile paper/film noise overlay from approved FORME hero */
+/* Tactile paper/film noise overlay from approved DRESSVO hero */
 .grain-svg {
   position: fixed;
   inset: 0;
@@ -94,7 +94,7 @@ select {
   .discovery-screen {
     min-height: 0;
     height: auto;
-    border: 1.5px solid var(--forme-red);
+    border: 1.5px solid var(--dressvo-red);
     box-shadow: 0 20px 48px rgba(10, 18, 64, 0.12);
   }
 
@@ -111,7 +111,7 @@ select {
   justify-content: space-between;
   gap: 8px;
   padding-bottom: 9px;
-  border-bottom: 1.5px solid var(--forme-red);
+  border-bottom: 1.5px solid var(--dressvo-red);
   flex-shrink: 0;
 }
 
@@ -119,7 +119,7 @@ select {
   font-size: 16px;
   font-weight: 800;
   letter-spacing: 0.01em;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
   text-decoration: none;
 }
 
@@ -134,7 +134,7 @@ select {
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
   text-decoration: none;
   background: none;
   border: none;
@@ -154,8 +154,8 @@ select {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   padding: 4px 7px;
-  border: 1.5px solid var(--forme-red);
-  color: var(--forme-red);
+  border: 1.5px solid var(--dressvo-red);
+  color: var(--dressvo-red);
   text-decoration: none;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -164,12 +164,12 @@ select {
 
 .saved-box.has-likes,
 .saved-box:hover {
-  background-color: var(--forme-red);
+  background-color: var(--dressvo-red);
   color: var(--crisp-white);
 }
 
 .saved-box.is-pulsing {
-  background-color: var(--forme-red);
+  background-color: var(--dressvo-red);
   color: var(--crisp-white);
   transform: scale(1.08);
 }
@@ -189,7 +189,7 @@ select {
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
   margin-bottom: 2px;
 }
 
@@ -199,7 +199,7 @@ select {
   line-height: 0.98;
   letter-spacing: -0.025em;
   text-transform: uppercase;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
 }
 
 .index-tag {
@@ -207,7 +207,7 @@ select {
   font-weight: 700;
   letter-spacing: 0.04em;
   font-variant-numeric: tabular-nums;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
   flex-shrink: 0;
 }
 
@@ -225,7 +225,7 @@ select {
   height: 40px;
   padding: 0 10px;
   background-color: var(--card-bg);
-  border: 1.5px solid var(--forme-red);
+  border: 1.5px solid var(--dressvo-red);
   color: var(--ink-navy);
   font-family: var(--font-grotesque);
   font-size: 16px;
@@ -242,9 +242,9 @@ select {
 .stylist-submit {
   height: 40px;
   padding: 0 11px;
-  background-color: var(--forme-red);
+  background-color: var(--dressvo-red);
   color: var(--crisp-white);
-  border: 1.5px solid var(--forme-red);
+  border: 1.5px solid var(--dressvo-red);
   font-family: var(--font-grotesque);
   font-size: 10px;
   font-weight: 700;
@@ -267,7 +267,7 @@ select {
   padding: 5px 8px;
   margin-bottom: 7px;
   background-color: var(--card-bg);
-  border: 1px solid var(--forme-red);
+  border: 1px solid var(--dressvo-red);
   font-size: 10px;
   font-weight: 600;
   color: var(--ink-navy);
@@ -277,7 +277,7 @@ select {
 .filter-clear-btn {
   background: none;
   border: none;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
   font-family: var(--font-grotesque);
   font-size: 10px;
   font-weight: 700;
@@ -296,7 +296,7 @@ select {
   padding: 6px 9px;
   margin-bottom: 8px;
   background-color: var(--card-bg);
-  border: 1.5px solid var(--forme-red);
+  border: 1.5px solid var(--dressvo-red);
   font-size: 11px;
   line-height: 1.3;
   color: var(--ink-navy);
@@ -304,8 +304,8 @@ select {
 }
 
 .inline-notice--error {
-  border-color: var(--forme-red-dark);
-  color: var(--forme-red-dark);
+  border-color: var(--dressvo-red-dark);
+  color: var(--dressvo-red-dark);
 }
 
 /* Framed Swipe Window directly matching Section (04) SWIPE */
@@ -314,7 +314,7 @@ select {
   display: flex;
   flex-direction: column;
   background-color: var(--window-bg);
-  border: 1.5px solid var(--forme-red);
+  border: 1.5px solid var(--dressvo-red);
   overflow-x: clip;
 }
 
@@ -324,12 +324,12 @@ select {
   justify-content: space-between;
   gap: 8px;
   padding: 6px 10px;
-  border-bottom: 1.5px solid var(--forme-red);
+  border-bottom: 1.5px solid var(--dressvo-red);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
   flex-shrink: 0;
 }
 
@@ -342,7 +342,7 @@ select {
 .sq-dot {
   width: 7px;
   height: 7px;
-  background-color: var(--forme-red);
+  background-color: var(--dressvo-red);
   display: inline-block;
 }
 
@@ -365,7 +365,7 @@ select {
 .stack-lip {
   position: absolute;
   background-color: var(--card-bg);
-  border: 1.5px solid var(--forme-red);
+  border: 1.5px solid var(--dressvo-red);
   pointer-events: none;
   transition: opacity 180ms ease, transform 180ms ease;
 }
@@ -397,7 +397,7 @@ select {
   display: flex;
   flex-direction: column;
   background-color: var(--card-bg);
-  border: 1.5px solid var(--forme-red);
+  border: 1.5px solid var(--dressvo-red);
   user-select: none;
   touch-action: pan-y;
   will-change: transform, opacity;
@@ -429,7 +429,7 @@ select {
   height: clamp(230px, 46svh, 390px);
   overflow: hidden;
   background-color: #E2E6F0;
-  border-bottom: 1.5px solid var(--forme-red);
+  border-bottom: 1.5px solid var(--dressvo-red);
   cursor: grab;
   flex-shrink: 0;
 }
@@ -461,7 +461,7 @@ select {
   font-size: 14px;
   font-weight: 800;
   letter-spacing: 0.04em;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
 }
 
 .image-fallback-note {
@@ -477,10 +477,10 @@ select {
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
   background-color: rgba(236, 239, 246, 0.9);
   padding: 2px 6px;
-  border: 1px solid var(--forme-red);
+  border: 1px solid var(--dressvo-red);
 }
 
 .demo-pill {
@@ -512,15 +512,15 @@ select {
 }
 
 .decision-badge--like {
-  background-color: var(--forme-red);
+  background-color: var(--dressvo-red);
   color: var(--crisp-white);
-  border: 1.5px solid var(--forme-red);
+  border: 1.5px solid var(--dressvo-red);
 }
 
 .decision-badge--pass {
   background-color: var(--card-bg);
-  color: var(--forme-red);
-  border: 1.5px solid var(--forme-red);
+  color: var(--dressvo-red);
+  border: 1.5px solid var(--dressvo-red);
 }
 
 /* Two-Column Specification Block matching approved baseline */
@@ -547,7 +547,7 @@ select {
   line-height: 1.02;
   letter-spacing: -0.02em;
   text-transform: uppercase;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
 }
 
 .garment-price {
@@ -587,10 +587,10 @@ select {
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--forme-red-dark);
+  color: var(--dressvo-red-dark);
   text-decoration: none;
   padding: 2px 0;
-  border-bottom: 1.5px solid var(--forme-red);
+  border-bottom: 1.5px solid var(--dressvo-red);
   cursor: pointer;
 }
 
@@ -614,7 +614,7 @@ select {
   flex-shrink: 0;
 }
 
-.forme-btn {
+.dressvo-btn {
   min-height: 42px;
   padding: 0 12px;
   font-family: var(--font-grotesque);
@@ -632,42 +632,42 @@ select {
   transition: background-color 130ms ease, color 130ms ease, opacity 130ms ease;
 }
 
-.forme-btn:focus-visible,
+.dressvo-btn:focus-visible,
 .retailer-link:focus-visible,
 .stylist-input:focus-visible,
-.forme-input:focus-visible,
+.dressvo-input:focus-visible,
 .nav-link:focus-visible {
   outline: 2px solid var(--ink-navy);
   outline-offset: 2px;
 }
 
-.forme-btn--outline {
+.dressvo-btn--outline {
   background-color: transparent;
-  color: var(--forme-red);
-  border: 1.5px solid var(--forme-red);
+  color: var(--dressvo-red);
+  border: 1.5px solid var(--dressvo-red);
 }
 
-.forme-btn--outline:hover:not(:disabled) {
+.dressvo-btn--outline:hover:not(:disabled) {
   background-color: rgba(217, 45, 29, 0.09);
 }
 
-.forme-btn--outline:disabled {
+.dressvo-btn--outline:disabled {
   opacity: 0.38;
   cursor: not-allowed;
 }
 
-.forme-btn--solid {
-  background-color: var(--forme-red);
+.dressvo-btn--solid {
+  background-color: var(--dressvo-red);
   color: var(--crisp-white);
-  border: 1.5px solid var(--forme-red);
+  border: 1.5px solid var(--dressvo-red);
 }
 
-.forme-btn--solid:hover:not(:disabled) {
-  background-color: var(--forme-red-dark);
-  border-color: var(--forme-red-dark);
+.dressvo-btn--solid:hover:not(:disabled) {
+  background-color: var(--dressvo-red-dark);
+  border-color: var(--dressvo-red-dark);
 }
 
-.forme-btn--solid:disabled {
+.dressvo-btn--solid:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
@@ -682,7 +682,7 @@ select {
 
 .summary-head {
   padding-bottom: 10px;
-  border-bottom: 1.5px solid var(--forme-red);
+  border-bottom: 1.5px solid var(--dressvo-red);
   margin-bottom: 10px;
 }
 
@@ -692,7 +692,7 @@ select {
   line-height: 1.04;
   letter-spacing: -0.02em;
   text-transform: uppercase;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
   margin-bottom: 4px;
 }
 
@@ -719,7 +719,7 @@ select {
   align-items: center;
   padding: 8px;
   background-color: var(--card-bg);
-  border: 1.5px solid var(--forme-red);
+  border: 1.5px solid var(--dressvo-red);
 }
 
 .saved-thumb {
@@ -728,7 +728,7 @@ select {
   object-fit: cover;
   object-position: center 15%;
   display: block;
-  border: 1px solid var(--forme-red);
+  border: 1px solid var(--dressvo-red);
   background-color: var(--slate-bg);
 }
 
@@ -751,7 +751,7 @@ select {
   font-weight: 800;
   letter-spacing: 0.02em;
   text-transform: uppercase;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
 }
 
 .saved-price {
@@ -780,8 +780,8 @@ select {
   font-weight: 700;
   letter-spacing: 0.04em;
   line-height: 1.5;
-  color: var(--forme-red);
-  border: 1.5px solid var(--forme-red);
+  color: var(--dressvo-red);
+  border: 1.5px solid var(--dressvo-red);
   background-color: var(--card-bg);
 }
 
@@ -791,10 +791,10 @@ select {
   gap: 8px;
   margin-top: 12px;
   padding-top: 10px;
-  border-top: 1.5px solid var(--forme-red);
+  border-top: 1.5px solid var(--dressvo-red);
 }
 
-/* Auth & Onboarding Forms inside FORME Grid */
+/* Auth & Onboarding Forms inside DRESSVO Grid */
 .panel-form {
   display: flex;
   flex-direction: column;
@@ -813,14 +813,14 @@ select {
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
 }
 
-.forme-input {
+.dressvo-input {
   height: 42px;
   padding: 0 10px;
   background-color: var(--card-bg);
-  border: 1.5px solid var(--forme-red);
+  border: 1.5px solid var(--dressvo-red);
   color: var(--ink-navy);
   font-family: var(--font-grotesque);
   font-size: 16px;
@@ -828,12 +828,12 @@ select {
   -webkit-appearance: none;
 }
 
-.forme-textarea {
+.dressvo-textarea {
   width: 100%;
   min-height: 72px;
   padding: 8px 10px;
   background-color: var(--card-bg);
-  border: 1.5px solid var(--forme-red);
+  border: 1.5px solid var(--dressvo-red);
   color: var(--ink-navy);
   font-family: var(--font-grotesque);
   font-size: 16px;
@@ -858,12 +858,12 @@ select {
   text-transform: uppercase;
   background-color: var(--card-bg);
   color: var(--ink-navy);
-  border: 1px solid var(--forme-red);
+  border: 1px solid var(--dressvo-red);
   cursor: pointer;
 }
 
 .tag-chip.is-selected {
-  background-color: var(--forme-red);
+  background-color: var(--dressvo-red);
   color: var(--crisp-white);
 }
 
@@ -884,7 +884,7 @@ select {
 @media (prefers-reduced-motion: reduce) {
   .garment-card,
   .stack-lip,
-  .forme-btn,
+  .dressvo-btn,
   .saved-box,
   .reveal-block {
     transition: none !important;
@@ -947,7 +947,7 @@ select {
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
   text-decoration: none;
   padding: 8px 4px;
   white-space: nowrap;
@@ -967,8 +967,8 @@ select {
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--forme-red);
-  border: 1.5px solid var(--forme-red);
+  color: var(--dressvo-red);
+  border: 1.5px solid var(--dressvo-red);
   padding: 0 10px;
   text-decoration: none;
   white-space: nowrap;
@@ -977,7 +977,7 @@ select {
 
 .home-nav-cta:hover,
 .home-nav-cta:focus-visible {
-  background-color: var(--forme-red);
+  background-color: var(--dressvo-red);
   color: var(--crisp-white);
 }
 
@@ -1002,7 +1002,7 @@ select {
   max-width: 1366px;
   margin: 0 auto;
   padding: 24px 14px 32px;
-  border-bottom: 1.5px solid var(--forme-red);
+  border-bottom: 1.5px solid var(--dressvo-red);
 }
 
 .home-section > *,
@@ -1036,7 +1036,7 @@ select {
   line-height: 0.9;
   letter-spacing: -0.04em;
   text-transform: uppercase;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
 }
 
 .hero-display--desktop {
@@ -1095,7 +1095,7 @@ select {
     line-height: 0.88;
     letter-spacing: -0.04em;
     text-transform: uppercase;
-    color: var(--forme-red);
+    color: var(--dressvo-red);
     padding: 0 6px;
   }
   .hero-panel {
@@ -1110,7 +1110,7 @@ select {
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.05em;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
   background-color: rgba(212, 219, 232, 0.72);
   padding: 1px 4px;
 }
@@ -1131,7 +1131,7 @@ select {
   font-weight: 700;
   line-height: 1.3;
   letter-spacing: 0.04em;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
   background-color: rgba(212, 219, 232, 0.76);
   padding: 2px 5px;
 }
@@ -1159,7 +1159,7 @@ select {
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.05em;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
 }
 
 .home-primary-cta {
@@ -1173,7 +1173,7 @@ select {
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
   margin-bottom: 10px;
 }
 
@@ -1183,7 +1183,7 @@ select {
   line-height: 0.94;
   letter-spacing: -0.03em;
   text-transform: uppercase;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
   margin-bottom: 22px;
   overflow-wrap: break-word;
 }
@@ -1294,7 +1294,7 @@ select {
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
 }
 
 .sec03-grid {
@@ -1314,7 +1314,7 @@ select {
 
 .taste-ledger {
   list-style: none;
-  border-top: 1.5px solid var(--forme-red);
+  border-top: 1.5px solid var(--dressvo-red);
 }
 
 .taste-row {
@@ -1323,14 +1323,14 @@ select {
   gap: 8px;
   align-items: baseline;
   padding: 13px 0;
-  border-bottom: 1.5px solid var(--forme-red);
+  border-bottom: 1.5px solid var(--dressvo-red);
 }
 
 .taste-week {
   font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.04em;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
 }
 
 .taste-text {
@@ -1338,13 +1338,13 @@ select {
   font-weight: 700;
   line-height: 1.25;
   letter-spacing: -0.01em;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
 }
 
 .taste-tag {
   font-size: 9.5px;
   font-weight: 700;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
 }
 
 .sec03-media {
@@ -1399,7 +1399,7 @@ select {
 
 .home-swipe-box {
   background-color: var(--window-bg);
-  border: 1.5px solid var(--forme-red);
+  border: 1.5px solid var(--dressvo-red);
   display: flex;
   flex-direction: column;
 }
@@ -1425,14 +1425,14 @@ select {
   position: relative;
   z-index: 2;
   background-color: var(--card-bg);
-  border: 1.5px solid var(--forme-red);
+  border: 1.5px solid var(--dressvo-red);
 }
 
 .home-preview-photo {
   position: relative;
   aspect-ratio: 3 / 4;
   overflow: hidden;
-  border-bottom: 1.5px solid var(--forme-red);
+  border-bottom: 1.5px solid var(--dressvo-red);
 }
 
 .home-preview-actions {
@@ -1448,7 +1448,7 @@ select {
   max-width: 320px;
   padding: 20px;
   background-color: var(--card-bg);
-  border: 1.5px solid var(--forme-red);
+  border: 1.5px solid var(--dressvo-red);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1498,7 +1498,7 @@ select {
   top: calc(100% + 6px);
   min-width: 168px;
   background-color: var(--card-bg);
-  border: 1.5px solid var(--forme-red);
+  border: 1.5px solid var(--dressvo-red);
   box-shadow: 0 12px 28px rgba(10, 18, 64, 0.14);
   z-index: 40;
   display: flex;
@@ -1523,7 +1523,7 @@ select {
 
 .account-menu-item:last-child {
   border-bottom: none;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
 }
 
 .account-menu-item:hover,
@@ -1548,14 +1548,14 @@ select {
   text-transform: uppercase;
   background-color: var(--card-bg);
   color: var(--ink-navy);
-  border: 1.5px solid var(--forme-red);
+  border: 1.5px solid var(--dressvo-red);
   cursor: pointer;
   transition: background-color 140ms ease, color 140ms ease;
 }
 
 .lean-btn.is-selected,
 .lean-btn:hover {
-  background-color: var(--forme-red);
+  background-color: var(--dressvo-red);
   color: var(--crisp-white);
 }
 
@@ -1578,7 +1578,7 @@ select {
 }
 
 .onboarding-divider {
-  border-top: 1.5px solid var(--forme-red);
+  border-top: 1.5px solid var(--dressvo-red);
   padding-top: 12px;
   display: flex;
   flex-direction: column;
@@ -1614,7 +1614,7 @@ select {
 .photo-thumb-item {
   position: relative;
   aspect-ratio: 3 / 4;
-  border: 1.5px solid var(--forme-red);
+  border: 1.5px solid var(--dressvo-red);
   background-color: var(--card-bg);
   overflow: hidden;
 }
@@ -1632,7 +1632,7 @@ select {
   right: 4px;
   width: 24px;
   height: 24px;
-  background-color: var(--forme-red);
+  background-color: var(--dressvo-red);
   color: var(--crisp-white);
   border: none;
   font-size: 14px;
@@ -1647,7 +1647,7 @@ select {
 .sources-ledger {
   padding: 9px 10px;
   background-color: var(--card-bg);
-  border: 1.5px solid var(--forme-red);
+  border: 1.5px solid var(--dressvo-red);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1663,7 +1663,7 @@ select {
 }
 
 .source-row--warn {
-  color: var(--forme-red-dark);
+  color: var(--dressvo-red-dark);
 }
 
 .optional-links-box {

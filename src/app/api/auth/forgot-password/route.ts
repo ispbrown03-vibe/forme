@@ -10,7 +10,7 @@ const ForgotSchema = z.object({
 async function sendRecoveryEmailViaResend(to: string, resetUrl: string): Promise<boolean> {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) return false;
-  const from = process.env.EMAIL_FROM || "FORME <onboarding@resend.dev>";
+  const from = process.env.EMAIL_FROM || "DRESSVO <onboarding@resend.dev>";
 
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
@@ -21,8 +21,8 @@ async function sendRecoveryEmailViaResend(to: string, resetUrl: string): Promise
     body: JSON.stringify({
       from,
       to: [to],
-      subject: "Reset your FORME password",
-      text: `Reset your FORME password using this single-use link (valid for 30 minutes):\n\n${resetUrl}\n\nIf you did not request this, you can safely ignore this email.`,
+      subject: "Reset your DRESSVO password",
+      text: `Reset your DRESSVO password using this single-use link (valid for 30 minutes):\n\n${resetUrl}\n\nIf you did not request this, you can safely ignore this email.`,
     }),
   });
   return res.ok;

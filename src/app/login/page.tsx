@@ -39,10 +39,10 @@ function LoginForm() {
 
   return (
     <div className="viewport-shell">
-      <main className="discovery-screen discovery-screen--scroll" aria-label="Sign in to FORME">
+      <main className="discovery-screen discovery-screen--scroll" aria-label="Sign in to DRESSVO">
       <header className="site-bar">
         <Link href="/" className="wordmark">
-          FORME/
+          DRESSVO/
         </Link>
         <Link href="/signup" className="saved-box">
           SIGN UP
@@ -67,7 +67,7 @@ function LoginForm() {
         <div className="window-body">
           {params.get("next") && (
             <div className="inline-notice" role="status">
-              <span>Sign in to open your private FORME page.</span>
+              <span>Sign in to open your private DRESSVO page.</span>
             </div>
           )}
 
@@ -87,7 +87,7 @@ function LoginForm() {
                 type="email"
                 required
                 autoComplete="email"
-                className="forme-input"
+                className="dressvo-input"
                 placeholder="you@example.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -103,7 +103,7 @@ function LoginForm() {
                 type="password"
                 required
                 autoComplete="current-password"
-                className="forme-input"
+                className="dressvo-input"
                 placeholder="Your password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -112,7 +112,7 @@ function LoginForm() {
 
             <button
               type="submit"
-              className="forme-btn forme-btn--solid"
+              className="dressvo-btn dressvo-btn--solid"
               disabled={loading}
               style={{ marginTop: 4 }}
             >

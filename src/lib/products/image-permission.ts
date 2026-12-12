@@ -1,7 +1,7 @@
 export type ImagePermission =
   | "affiliate_feed" // licensed via affiliate network product feed
   | "aggregator" // licensed via aggregator API terms (e.g. Channel3)
-  | "owned" // FORME-produced or owned asset
+  | "owned" // DRESSVO-produced or owned asset
   | "none"; // provenance unknown — DO NOT RENDER
 
 export const VALID_IMAGE_PERMISSIONS = new Set<ImagePermission>([

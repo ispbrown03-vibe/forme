@@ -36,9 +36,13 @@ function hashInviteCode(code) {
     .digest("hex");
 }
 
+function generateFourDigitCode() {
+  return String(crypto.randomInt(1000, 10000));
+}
+
 async function main() {
   loadEnvLocal();
-  const count = Math.max(1, Math.min(100, Number(process.argv[2] || 5)));
+  const count = Math.max(1, Math.min(100, Number(process.argv[2] || 10)));
   const expiresDaysArg = process.argv[3] ? Number(process.argv[3]) : null;
   const expiresAt =
     expiresDaysArg && Number.isFinite(expiresDaysArg) && expiresDaysArg > 0
@@ -59,20 +63,26 @@ async function main() {
 
   try {
     const codes = [];
-    for (let i = 0; i < count; i += 1) {
-      const token = crypto.randomBytes(4).toString("hex").toUpperCase();
-      const plaintext = `FORME-${token.slice(0, 4)}-${token.slice(4, 8)}`;
+    let attempts = 0;
+    while (codes.length < count && attempts < count * 20) {
+      attempts += 1;
+      const plaintext = generateFourDigitCode();
       const id = `inv_${crypto.randomUUID()}`;
       const codeHash = hashInviteCode(plaintext);
-      await pool.query(
-        `INSERT INTO invites (id, code_hash, expires_at) VALUES ($1, $2, $3)`,
-        [id, codeHash, expiresAt]
+      const res = await pool.query(
+        `INSERT INTO invites (id, code, code_hash, expires_at)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT DO NOTHING
+         RETURNING code`,
+        [id, plaintext, codeHash, expiresAt]
       );
-      codes.push(plaintext);
+      if ((res.rowCount ?? 0) > 0) {
+        codes.push(plaintext);
+      }
     }
 
     console.log(
-      `Created ${codes.length} single-use invite code(s) in Neon (only SHA-256 hashes stored):`
+      `Created ${codes.length} single-use 4-digit invite code(s) in Neon:`
     );
     for (const c of codes) {
       console.log(`  ${c}`);

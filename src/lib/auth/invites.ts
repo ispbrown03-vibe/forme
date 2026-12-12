@@ -12,8 +12,12 @@ export function hashInviteCode(code: string): string {
     .digest("hex");
 }
 
+function generateFourDigitCode(): string {
+  return String(crypto.randomInt(1000, 10000));
+}
+
 /**
- * Atomically verifies and consumes a single-use hashed invite code.
+ * Atomically verifies and consumes a single-use invite code (4-digit plaintext or hashed).
  * Returns true if the code existed, was unused, and was not expired.
  */
 export async function consumeInviteCode(
@@ -30,12 +34,12 @@ export async function consumeInviteCode(
     const pool = getPgPool();
     const res = await pool.query(
       `UPDATE invites
-       SET used_at = NOW(), used_by_email = $2
-       WHERE code_hash = $1
+       SET used_at = NOW(), used_by_email = $3
+       WHERE (code = $1 OR code_hash = $2)
          AND used_at IS NULL
          AND (expires_at IS NULL OR expires_at > NOW())
        RETURNING id`,
-      [codeHash, cleanEmail]
+      [normalized, codeHash, cleanEmail]
     );
     return (res.rowCount ?? 0) > 0;
   }
@@ -49,8 +53,8 @@ export async function consumeInviteCode(
 }
 
 /**
- * Mints single-use invite codes in Neon, storing only their SHA-256 hashes.
- * Returns the plaintext codes once so the operator can distribute them.
+ * Mints single-use 4-digit invite codes in Neon.
+ * Returns the 4-digit codes so the operator can text them to friends.
  */
 export async function createInviteCodes(
   count: number,
@@ -69,18 +73,21 @@ export async function createInviteCodes(
   const pool = getPgPool();
   const codes: string[] = [];
 
-  for (let i = 0; i < safeCount; i += 1) {
-    const token = crypto.randomBytes(4).toString("hex").toUpperCase();
-    const plaintext = `FORME-${token.slice(0, 4)}-${token.slice(4, 8)}`;
+  while (codes.length < safeCount) {
+    const plaintext = generateFourDigitCode();
     const id = `inv_${crypto.randomUUID()}`;
     const codeHash = hashInviteCode(plaintext);
 
-    await pool.query(
-      `INSERT INTO invites (id, code_hash, expires_at)
-       VALUES ($1, $2, $3)`,
-      [id, codeHash, expiresAt]
+    const res = await pool.query(
+      `INSERT INTO invites (id, code, code_hash, expires_at)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT DO NOTHING
+       RETURNING code`,
+      [id, plaintext, codeHash, expiresAt]
     );
-    codes.push(plaintext);
+    if ((res.rowCount ?? 0) > 0) {
+      codes.push(plaintext);
+    }
   }
 
   return codes;

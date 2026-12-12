@@ -44,10 +44,10 @@ export default function HomeSwipePreview({
   const likedCount = history.filter((h) => h.action === "like").length;
 
   return (
-    <div className="home-swipe-box" aria-label="Interactive FORME swipe preview">
+    <div className="home-swipe-box" aria-label="Interactive DRESSVO swipe preview">
       <div className="window-bar">
         <span className="window-brand">
-          <span className="sq-dot" aria-hidden="true" /> FORME
+          <span className="sq-dot" aria-hidden="true" /> DRESSVO
         </span>
         <span>{status}</span>
       </div>
@@ -95,7 +95,7 @@ export default function HomeSwipePreview({
             <div className="home-preview-actions">
               <button
                 type="button"
-                className="forme-btn forme-btn--outline"
+                className="dressvo-btn dressvo-btn--outline"
                 onClick={undo}
                 disabled={history.length === 0}
               >
@@ -103,14 +103,14 @@ export default function HomeSwipePreview({
               </button>
               <button
                 type="button"
-                className="forme-btn forme-btn--outline"
+                className="dressvo-btn dressvo-btn--outline"
                 onClick={() => act("pass")}
               >
                 × PASS
               </button>
               <button
                 type="button"
-                className="forme-btn forme-btn--solid"
+                className="dressvo-btn dressvo-btn--solid"
                 onClick={() => act("like")}
               >
                 ♥ LIKE
@@ -129,12 +129,12 @@ export default function HomeSwipePreview({
             <div className="home-preview-done-actions">
               <button
                 type="button"
-                className="forme-btn forme-btn--outline"
+                className="dressvo-btn dressvo-btn--outline"
                 onClick={reset}
               >
                 REPLAY
               </button>
-              <Link href={primaryHref} className="forme-btn forme-btn--solid">
+              <Link href={primaryHref} className="dressvo-btn dressvo-btn--solid">
                 FIND MY STYLE →
               </Link>
             </div>

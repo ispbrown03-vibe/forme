@@ -7,11 +7,11 @@ import {
 } from "./store";
 import type { AuthUser } from "./types";
 
-export const SESSION_COOKIE_NAME = "forme_session";
+export const SESSION_COOKIE_NAME = "dressvo_session";
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 14; // 14 days
 
 function getSecret(): string {
-  return process.env.AUTH_SECRET || "forme-local-dev-secret-change-in-production";
+  return process.env.AUTH_SECRET || "dressvo-local-dev-secret-change-in-production";
 }
 
 export function hashPassword(password: string): string {

@@ -1,4 +1,4 @@
--- FORME Private Beta Final Pass — Migration 007:
+-- DRESSVO Private Beta Final Pass — Migration 007:
 -- 1. Optional season preference on taste_profiles
 -- 2. One-per-account beta_feedback table
 

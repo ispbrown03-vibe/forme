@@ -4,8 +4,8 @@
   --slate-outer: #C8D0DF;
   --window-bg: #E7EAF2;
   --card-bg: #ECEFF6;
-  --forme-red: #D92D1D;
-  --forme-red-dark: #BC2214;
+  --dressvo-red: #D92D1D;
+  --dressvo-red-dark: #BC2214;
   --ink-navy: #0A1240;
   --ink-navy-muted: rgba(10, 18, 64, 0.68);
   --rule-navy: rgba(10, 18, 64, 0.16);
@@ -78,7 +78,7 @@ body {
 
   .discovery-screen {
     height: min(844px, calc(100dvh - 28px));
-    border: 1.5px solid var(--forme-red);
+    border: 1.5px solid var(--dressvo-red);
     box-shadow: 0 20px 48px rgba(10, 18, 64, 0.12);
   }
 }
@@ -90,13 +90,13 @@ body {
   }
 }
 
-/* Top Site Bar: FORME/ + (01 / 03) + [LIKED 0] */
+/* Top Site Bar: DRESSVO/ + (01 / 03) + [LIKED 0] */
 .site-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding-bottom: 10px;
-  border-bottom: 1.5px solid var(--forme-red);
+  border-bottom: 1.5px solid var(--dressvo-red);
   flex-shrink: 0;
 }
 
@@ -104,7 +104,7 @@ body {
   font-size: 16px;
   font-weight: 800;
   letter-spacing: 0.01em;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
 }
 
 .site-bar-right {
@@ -118,7 +118,7 @@ body {
   font-weight: 700;
   letter-spacing: 0.04em;
   font-variant-numeric: tabular-nums;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
 }
 
 .saved-box {
@@ -127,14 +127,14 @@ body {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   padding: 4px 8px;
-  border: 1.5px solid var(--forme-red);
-  color: var(--forme-red);
+  border: 1.5px solid var(--dressvo-red);
+  color: var(--dressvo-red);
   font-variant-numeric: tabular-nums;
   transition: background-color 140ms ease, color 140ms ease;
 }
 
 .saved-box.has-likes {
-  background-color: var(--forme-red);
+  background-color: var(--dressvo-red);
   color: var(--crisp-white);
 }
 
@@ -149,7 +149,7 @@ body {
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
   margin-bottom: 3px;
 }
 
@@ -159,7 +159,7 @@ body {
   line-height: 0.98;
   letter-spacing: -0.025em;
   text-transform: uppercase;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
 }
 
 /* Framed Swipe Window matching Section (04) SWIPE */
@@ -169,7 +169,7 @@ body {
   display: flex;
   flex-direction: column;
   background-color: var(--window-bg);
-  border: 1.5px solid var(--forme-red);
+  border: 1.5px solid var(--dressvo-red);
 }
 
 .window-bar {
@@ -177,12 +177,12 @@ body {
   align-items: center;
   justify-content: space-between;
   padding: 7px 10px;
-  border-bottom: 1.5px solid var(--forme-red);
+  border-bottom: 1.5px solid var(--dressvo-red);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
   flex-shrink: 0;
 }
 
@@ -195,7 +195,7 @@ body {
 .sq-dot {
   width: 7px;
   height: 7px;
-  background-color: var(--forme-red);
+  background-color: var(--dressvo-red);
   display: inline-block;
 }
 
@@ -224,7 +224,7 @@ body {
 .stack-lip {
   position: absolute;
   background-color: var(--card-bg);
-  border: 1.5px solid var(--forme-red);
+  border: 1.5px solid var(--dressvo-red);
   pointer-events: none;
   transition: opacity 180ms ease, transform 180ms ease;
 }
@@ -258,7 +258,7 @@ body {
   display: flex;
   flex-direction: column;
   background-color: var(--card-bg);
-  border: 1.5px solid var(--forme-red);
+  border: 1.5px solid var(--dressvo-red);
   user-select: none;
   touch-action: pan-y;
   will-change: transform, opacity;
@@ -304,7 +304,7 @@ body {
   min-height: 190px;
   overflow: hidden;
   background-color: #C7D0E1;
-  border-bottom: 1.5px solid var(--forme-red);
+  border-bottom: 1.5px solid var(--dressvo-red);
   cursor: grab;
 }
 
@@ -325,10 +325,10 @@ body {
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
   background-color: rgba(236, 239, 246, 0.88);
   padding: 2px 6px;
-  border: 1px solid var(--forme-red);
+  border: 1px solid var(--dressvo-red);
 }
 
 .decision-badge {
@@ -346,15 +346,15 @@ body {
 }
 
 .decision-badge--like {
-  background-color: var(--forme-red);
+  background-color: var(--dressvo-red);
   color: var(--crisp-white);
-  border: 1.5px solid var(--forme-red);
+  border: 1.5px solid var(--dressvo-red);
 }
 
 .decision-badge--pass {
   background-color: var(--card-bg);
-  color: var(--forme-red);
-  border: 1.5px solid var(--forme-red);
+  color: var(--dressvo-red);
+  border: 1.5px solid var(--dressvo-red);
 }
 
 /* Two-Column Specification Block matching Hero Section (04) */
@@ -381,7 +381,7 @@ body {
   line-height: 1.02;
   letter-spacing: -0.02em;
   text-transform: uppercase;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
 }
 
 .garment-price {
@@ -419,10 +419,10 @@ body {
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--forme-red-dark);
+  color: var(--dressvo-red-dark);
   text-decoration: none;
   padding: 2px 0;
-  border-bottom: 1.5px solid var(--forme-red);
+  border-bottom: 1.5px solid var(--dressvo-red);
   cursor: pointer;
   transition: background-color 130ms ease, color 130ms ease;
 }
@@ -450,7 +450,7 @@ body {
   display: none;
 }
 
-.forme-btn {
+.dressvo-btn {
   min-height: 42px;
   padding: 0 12px;
   font-family: var(--font-grotesque);
@@ -467,36 +467,36 @@ body {
   transition: background-color 130ms ease, color 130ms ease, opacity 130ms ease;
 }
 
-.forme-btn:focus-visible,
+.dressvo-btn:focus-visible,
 .retailer-link:focus-visible {
   outline: 2px solid var(--ink-navy);
   outline-offset: 2px;
 }
 
-.forme-btn--outline {
+.dressvo-btn--outline {
   background-color: transparent;
-  color: var(--forme-red);
-  border: 1.5px solid var(--forme-red);
+  color: var(--dressvo-red);
+  border: 1.5px solid var(--dressvo-red);
 }
 
-.forme-btn--outline:hover:not(:disabled) {
+.dressvo-btn--outline:hover:not(:disabled) {
   background-color: rgba(217, 45, 29, 0.09);
 }
 
-.forme-btn--outline:disabled {
+.dressvo-btn--outline:disabled {
   opacity: 0.38;
   cursor: not-allowed;
 }
 
-.forme-btn--solid {
-  background-color: var(--forme-red);
+.dressvo-btn--solid {
+  background-color: var(--dressvo-red);
   color: var(--crisp-white);
-  border: 1.5px solid var(--forme-red);
+  border: 1.5px solid var(--dressvo-red);
 }
 
-.forme-btn--solid:hover:not(:disabled) {
-  background-color: var(--forme-red-dark);
-  border-color: var(--forme-red-dark);
+.dressvo-btn--solid:hover:not(:disabled) {
+  background-color: var(--dressvo-red-dark);
+  border-color: var(--dressvo-red-dark);
 }
 
 /* End-of-Deck Summary View */
@@ -513,7 +513,7 @@ body {
 
 .summary-head {
   padding-bottom: 10px;
-  border-bottom: 1.5px solid var(--forme-red);
+  border-bottom: 1.5px solid var(--dressvo-red);
   margin-bottom: 10px;
 }
 
@@ -523,7 +523,7 @@ body {
   line-height: 1.02;
   letter-spacing: -0.02em;
   text-transform: uppercase;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
   margin-bottom: 4px;
 }
 
@@ -550,7 +550,7 @@ body {
   align-items: center;
   padding: 8px;
   background-color: var(--card-bg);
-  border: 1.5px solid var(--forme-red);
+  border: 1.5px solid var(--dressvo-red);
 }
 
 .saved-thumb {
@@ -559,7 +559,7 @@ body {
   object-fit: cover;
   object-position: center 15%;
   display: block;
-  border: 1px solid var(--forme-red);
+  border: 1px solid var(--dressvo-red);
 }
 
 .saved-meta {
@@ -581,7 +581,7 @@ body {
   font-weight: 800;
   letter-spacing: 0.02em;
   text-transform: uppercase;
-  color: var(--forme-red);
+  color: var(--dressvo-red);
 }
 
 .saved-price {
@@ -610,8 +610,8 @@ body {
   font-weight: 700;
   letter-spacing: 0.04em;
   line-height: 1.5;
-  color: var(--forme-red);
-  border: 1.5px solid var(--forme-red);
+  color: var(--dressvo-red);
+  border: 1.5px solid var(--dressvo-red);
   background-color: var(--card-bg);
 }
 
@@ -625,7 +625,7 @@ body {
   gap: 8px;
   margin-top: 12px;
   padding-top: 10px;
-  border-top: 1.5px solid var(--forme-red);
+  border-top: 1.5px solid var(--dressvo-red);
 }
 
 /* Footer caption matching TRY IT. BRANDS SHOWN ARE ILLUSTRATIVE. */
@@ -646,7 +646,7 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .garment-card,
   .stack-lip,
-  .forme-btn {
+  .dressvo-btn {
     transition: none !important;
     animation: none !important;
   }

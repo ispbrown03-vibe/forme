@@ -14,7 +14,7 @@ export default async function HomePage() {
       {/* Top Navigation — single-line at 320px, 390px, and 1280px */}
       <header className="home-header">
         <Link href="/" className="wordmark">
-          FORME/
+          DRESSVO/
         </Link>
         <nav className="home-nav" aria-label="Homepage navigation">
           {user ? (
@@ -41,7 +41,7 @@ export default async function HomePage() {
 
       <main>
         {/* HERO — DRESSED BY LOGIC. */}
-        <section className="home-section home-hero" aria-label="FORME hero">
+        <section className="home-section home-hero" aria-label="DRESSVO hero">
           <div className="hero-media-grid">
             {/* Mobile-only static heading above photos so corner labels & faces are never overlapped */}
             <h1 className="hero-display hero-display--mobile" aria-label="Dressed by logic.">
@@ -95,7 +95,7 @@ export default async function HomePage() {
 
           <div className="hero-footer-row">
             <span className="hero-subcaption">(SWIPE TO FIND YOUR STYLE)</span>
-            <Link href={primaryHref} className="forme-btn forme-btn--solid home-primary-cta">
+            <Link href={primaryHref} className="dressvo-btn dressvo-btn--solid home-primary-cta">
               FIND MY STYLE →
             </Link>
           </div>
@@ -195,7 +195,7 @@ export default async function HomePage() {
           <h2 id="sec-03-title" className="home-display-h2">
             THE MORE YOU SWIPE,
             <br />
-            THE BETTER FORME KNOWS YOUR TASTE.
+            THE BETTER DRESSVO KNOWS YOUR TASTE.
           </h2>
           <div className="sec03-grid">
             <ul className="taste-ledger">
@@ -291,7 +291,7 @@ export default async function HomePage() {
             </div>
           </RevealOnView>
           <div className="home-closing-cta">
-            <Link href={primaryHref} className="forme-btn forme-btn--solid home-primary-cta">
+            <Link href={primaryHref} className="dressvo-btn dressvo-btn--solid home-primary-cta">
               FIND MY STYLE →
             </Link>
           </div>
@@ -299,7 +299,7 @@ export default async function HomePage() {
       </main>
 
       <footer className="home-footer">
-        <span className="wordmark">FORME/</span>
+        <span className="wordmark">DRESSVO/</span>
         <div className="home-footer-links">
           <Link href="/login" className="home-nav-link">
             SIGN IN

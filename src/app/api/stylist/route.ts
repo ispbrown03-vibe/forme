@@ -21,7 +21,7 @@ const StylistSchema = z.object({
 
 export async function POST(request: Request) {
   try {
-    if (request.headers.get("x-forme-simulate-failure") === "1") {
+    if (request.headers.get("x-dressvo-simulate-failure") === "1") {
       return NextResponse.json(
         {
           error:

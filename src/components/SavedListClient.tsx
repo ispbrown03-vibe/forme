@@ -56,7 +56,7 @@ export default function SavedListClient({
         : items.filter((p) => p.id !== productId);
       setItems(nextItems);
       try {
-        window.sessionStorage.setItem(`forme:savedCount:${userId}`, String(nextItems.length));
+        window.sessionStorage.setItem(`dressvo:savedCount:${userId}`, String(nextItems.length));
       } catch {
         // Ignore
       }
@@ -101,7 +101,7 @@ export default function SavedListClient({
               </div>
               <Link
                 href="/discover"
-                className="forme-btn forme-btn--solid"
+                className="dressvo-btn dressvo-btn--solid"
                 style={{ marginTop: 14 }}
               >
                 RETURN TO DISCOVER →
@@ -166,7 +166,7 @@ export default function SavedListClient({
               </ul>
 
               <div className="summary-controls" style={{ gridTemplateColumns: "1fr" }}>
-                <Link href="/discover" className="forme-btn forme-btn--solid">
+                <Link href="/discover" className="dressvo-btn dressvo-btn--solid">
                   ← CONTINUE SWIPING
                 </Link>
               </div>

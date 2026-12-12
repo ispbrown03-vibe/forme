@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FORME/ — Local Retailer Preview</title>
+  <title>DRESSVO/ — Local Retailer Preview</title>
   <link rel="stylesheet" href="./styles.css" />
   <style>
     .retailer-card {
@@ -11,7 +11,7 @@
       display: flex;
       flex-direction: column;
       background-color: var(--card-bg);
-      border: 1.5px solid var(--forme-red);
+      border: 1.5px solid var(--dressvo-red);
     }
     .retailer-photo {
       width: 100%;
@@ -19,7 +19,7 @@
       min-height: 300px;
       object-fit: cover;
       object-position: center 15%;
-      border-bottom: 1.5px solid var(--forme-red);
+      border-bottom: 1.5px solid var(--dressvo-red);
     }
     .retailer-details {
       padding: 14px;
@@ -40,17 +40,17 @@
 </head>
 <body>
   <svg class="grain-svg" aria-hidden="true">
-    <filter id="forme-grain-ret">
+    <filter id="dressvo-grain-ret">
       <feTurbulence type="fractalNoise" baseFrequency="0.82" numOctaves="3" stitchTiles="stitch" />
       <feColorMatrix type="saturate" values="0" />
     </filter>
-    <rect width="100%" height="100%" filter="url(#forme-grain-ret)" />
+    <rect width="100%" height="100%" filter="url(#dressvo-grain-ret)" />
   </svg>
 
   <div class="viewport-shell">
     <main class="discovery-screen" aria-label="Local mock retailer listing">
       <header class="site-bar" style="margin-bottom: 12px;">
-        <span class="wordmark">FORME/</span>
+        <span class="wordmark">DRESSVO/</span>
         <span class="saved-box">RETAILER STUB (LOCAL)</span>
       </header>
 
@@ -73,8 +73,8 @@
                 </div>
               </div>
               <p class="retailer-copy" id="ret-desc"></p>
-              <a href="./index.html" class="forme-btn forme-btn--solid back-link" id="close-or-back">
-                ← BACK TO FORME DISCOVERY
+              <a href="./index.html" class="dressvo-btn dressvo-btn--solid back-link" id="close-or-back">
+                ← BACK TO DRESSVO DISCOVERY
               </a>
             </div>
           </article>

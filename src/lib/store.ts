@@ -76,7 +76,7 @@ export function getPgPool(): Pool {
 
 function getLocalStorePath(): string {
   return (
-    process.env.FORME_LOCAL_STORE_PATH ||
+    process.env.DRESSVO_LOCAL_STORE_PATH ||
     path.join(process.cwd(), "data", "local-dev-store.json")
   );
 }

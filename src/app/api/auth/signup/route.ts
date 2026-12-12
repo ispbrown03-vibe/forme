@@ -5,7 +5,10 @@ import { consumeInviteCode } from "@/lib/auth/invites";
 import { createUser, findUserByEmail, recordAnalyticsEvent } from "@/lib/store";
 
 const SignupSchema = z.object({
-  inviteCode: z.string().trim().min(1, "Enter your private beta invite code.").max(64),
+  inviteCode: z
+    .string()
+    .trim()
+    .regex(/^\d{4}$/, "Enter your 4-digit invite code."),
   name: z.string().trim().min(1, "Enter your name.").max(80),
   email: z.string().trim().email("Enter a valid email address."),
   password: z
@@ -52,7 +55,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            "Invalid, expired, or already-used invite code. Request a single-use beta invite from FORME.",
+            "Invalid, expired, or already-used invite code. Request a single-use beta invite from DRESSVO.",
         },
         { status: 403 }
       );

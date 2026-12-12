@@ -1,4 +1,4 @@
--- FORME Private Beta Refinements — Migration 008:
+-- DRESSVO Private Beta Refinements — Migration 008:
 -- 1. Optional delivery preference + ZIP on taste_profiles
 -- 2. Persistent feedback_dismissed_at so review form shows once per beta account
 -- 3. Optional verified delivery_estimate_days on products (NULL unless carrier/retailer ETA is verified)

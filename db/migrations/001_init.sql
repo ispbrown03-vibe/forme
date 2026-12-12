@@ -1,4 +1,4 @@
--- FORME MVP — Migration 001: Core schema (Neon Postgres)
+-- DRESSVO MVP — Migration 001: Core schema (Neon Postgres)
 -- Three core app tables (products, swipe_decisions, taste_profiles) plus auth/session tables.
 
 CREATE TABLE IF NOT EXISTS schema_migrations (

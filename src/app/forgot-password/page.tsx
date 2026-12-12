@@ -44,7 +44,7 @@ export default function ForgotPasswordPage() {
       <main className="discovery-screen discovery-screen--scroll" aria-label="Password recovery">
       <header className="site-bar">
         <Link href="/" className="wordmark">
-          FORME/
+          DRESSVO/
         </Link>
         <Link href="/login" className="saved-box">
           LOG IN
@@ -68,7 +68,7 @@ export default function ForgotPasswordPage() {
 
         <div className="window-body">
           <p className="summary-copy">
-            Enter the email on your FORME account. We will issue a single-use recovery link valid for 30 minutes.
+            Enter the email on your DRESSVO account. We will issue a single-use recovery link valid for 30 minutes.
           </p>
 
           {error && (
@@ -101,14 +101,14 @@ export default function ForgotPasswordPage() {
                 id="forgot-email"
                 type="email"
                 required
-                className="forme-input"
+                className="dressvo-input"
                 placeholder="you@example.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />
             </div>
 
-            <button type="submit" className="forme-btn forme-btn--solid" disabled={loading}>
+            <button type="submit" className="dressvo-btn dressvo-btn--solid" disabled={loading}>
               {loading ? "GENERATING LINK..." : "SEND RECOVERY LINK →"}
             </button>
           </form>

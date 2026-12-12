@@ -670,7 +670,7 @@ async function fetchJsonWithTimeout<T>(url: string, timeoutMs = FETCH_TIMEOUT_MS
   try {
     const res = await fetch(url, {
       headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; FORME/1.0)",
+        "User-Agent": "Mozilla/5.0 (compatible; DRESSVO/1.0)",
         Accept: "application/json",
       },
       redirect: "follow",
@@ -691,7 +691,7 @@ async function verifyImageReachable(imageUrl: string): Promise<boolean> {
   try {
     const res = await fetch(imageUrl, {
       method: "HEAD",
-      headers: { "User-Agent": "Mozilla/5.0 (compatible; FORME/1.0)" },
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; DRESSVO/1.0)" },
       redirect: "follow",
       signal: controller.signal,
     });

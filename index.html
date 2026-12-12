@@ -3,24 +3,24 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>FORME/ — Swipe Discovery</title>
+  <title>DRESSVO/ — Swipe Discovery</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <!-- Subtle tactile film/paper grain matching AI Stylist Hero -->
   <svg class="grain-svg" aria-hidden="true">
-    <filter id="forme-grain">
+    <filter id="dressvo-grain">
       <feTurbulence type="fractalNoise" baseFrequency="0.82" numOctaves="3" stitchTiles="stitch" />
       <feColorMatrix type="saturate" values="0" />
     </filter>
-    <rect width="100%" height="100%" filter="url(#forme-grain)" />
+    <rect width="100%" height="100%" filter="url(#dressvo-grain)" />
   </svg>
 
   <div class="viewport-shell">
-    <main class="discovery-screen" aria-label="FORME mobile clothing discovery">
+    <main class="discovery-screen" aria-label="DRESSVO mobile clothing discovery">
       <!-- Top Brand Bar matching Hero Header -->
       <header class="site-bar">
-        <span class="wordmark">FORME/</span>
+        <span class="wordmark">DRESSVO/</span>
         <div class="site-bar-right" aria-live="polite">
           <span class="index-tag" id="deck-counter">(01 / 03)</span>
           <span class="saved-box" id="liked-counter">LIKED 0</span>
@@ -36,7 +36,7 @@
       <!-- Framed Swipe Window directly matching Section (04) SWIPE -->
       <section class="swipe-window" aria-label="Clothing card deck">
         <div class="window-bar">
-          <span class="window-brand"><span class="sq-dot" aria-hidden="true"></span> FORME</span>
+          <span class="window-brand"><span class="sq-dot" aria-hidden="true"></span> DRESSVO</span>
           <span class="window-status" id="window-status">SWIPE TO TEACH IT</span>
         </div>
 
@@ -100,10 +100,10 @@
             </div>
 
             <div class="summary-controls">
-              <button type="button" class="forme-btn forme-btn--outline" id="summary-undo-btn">
+              <button type="button" class="dressvo-btn dressvo-btn--outline" id="summary-undo-btn">
                 UNDO
               </button>
-              <button type="button" class="forme-btn forme-btn--solid" id="restart-btn">
+              <button type="button" class="dressvo-btn dressvo-btn--solid" id="restart-btn">
                 SWIPE AGAIN →
               </button>
             </div>
@@ -113,7 +113,7 @@
           <div class="action-row" id="control-bar">
             <button
               type="button"
-              class="forme-btn forme-btn--outline"
+              class="dressvo-btn dressvo-btn--outline"
               id="undo-btn"
               aria-label="Undo previous swipe"
               disabled
@@ -122,7 +122,7 @@
             </button>
             <button
               type="button"
-              class="forme-btn forme-btn--outline"
+              class="dressvo-btn dressvo-btn--outline"
               id="pass-btn"
               aria-label="Pass on this clothing piece"
             >
@@ -130,7 +130,7 @@
             </button>
             <button
               type="button"
-              class="forme-btn forme-btn--solid"
+              class="dressvo-btn dressvo-btn--solid"
               id="like-btn"
               aria-label="Like this clothing piece"
             >

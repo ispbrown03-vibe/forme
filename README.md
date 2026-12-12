@@ -1,4 +1,4 @@
-# FORME MVP
+# DRESSVO MVP
 
 Mobile-first swipe clothing discovery with a public editorial homepage (`/`), signed-in Discover deck (`/discover`), Saved edit (`/saved`), Pinterest board onboarding (`/onboarding`), and AI stylist filtered search.
 

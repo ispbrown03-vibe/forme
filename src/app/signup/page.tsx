@@ -49,10 +49,10 @@ export default function SignupPage() {
 
   return (
     <div className="viewport-shell">
-      <main className="discovery-screen discovery-screen--scroll" aria-label="Create FORME account">
+      <main className="discovery-screen discovery-screen--scroll" aria-label="Create DRESSVO account">
       <header className="site-bar">
         <Link href="/" className="wordmark">
-          FORME/
+          DRESSVO/
         </Link>
         <Link href="/login" className="saved-box">
           LOG IN
@@ -76,7 +76,7 @@ export default function SignupPage() {
 
         <div className="window-body">
           <p className="summary-copy">
-            FORME is currently an invite-only friends beta. Enter your invite code to create an account and teach FORME your eye.
+            DRESSVO is currently an invite-only friends beta. Enter your 4-digit invite code to create an account and teach DRESSVO your eye.
           </p>
 
           {error && (
@@ -88,18 +88,22 @@ export default function SignupPage() {
           <form className="panel-form" onSubmit={handleSubmit}>
             <div className="field-group">
               <label className="field-label" htmlFor="signup-invite">
-                Invite Code
+                4-Digit Invite Code
               </label>
               <input
                 id="signup-invite"
                 type="text"
+                inputMode="numeric"
+                pattern="[0-9]{4}"
+                maxLength={4}
                 required
-                autoCapitalize="characters"
-                autoComplete="off"
-                className="forme-input"
-                placeholder="Enter invite code"
+                autoComplete="one-time-code"
+                className="dressvo-input"
+                placeholder="e.g. 4829"
                 value={inviteCode}
-                onChange={(e) => setInviteCode(e.target.value)}
+                onChange={(e) =>
+                  setInviteCode(e.target.value.replace(/\D/g, "").slice(0, 4))
+                }
               />
             </div>
             <div className="field-group">
@@ -111,7 +115,7 @@ export default function SignupPage() {
                 type="text"
                 required
                 autoComplete="name"
-                className="forme-input"
+                className="dressvo-input"
                 placeholder="Isabella"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -127,7 +131,7 @@ export default function SignupPage() {
                 type="email"
                 required
                 autoComplete="email"
-                className="forme-input"
+                className="dressvo-input"
                 placeholder="you@example.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -144,7 +148,7 @@ export default function SignupPage() {
                 required
                 minLength={8}
                 autoComplete="new-password"
-                className="forme-input"
+                className="dressvo-input"
                 placeholder="At least 8 characters"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -153,7 +157,7 @@ export default function SignupPage() {
 
             <button
               type="submit"
-              className="forme-btn forme-btn--solid"
+              className="dressvo-btn dressvo-btn--solid"
               disabled={loading}
               style={{ marginTop: 4 }}
             >
@@ -161,7 +165,7 @@ export default function SignupPage() {
             </button>
 
             <p className="field-hint" style={{ marginTop: 6 }}>
-              By creating an account, you acknowledge FORME’s{" "}
+              By creating an account, you acknowledge DRESSVO’s{" "}
               <Link href="/privacy" className="retailer-link">
                 Privacy Notice
               </Link>{" "}

@@ -78,7 +78,7 @@ function rankProducts({ products, swipes, boardTags, filters = null, includeSwip
 }
 
 test("Loop 03 (V04): CSV dry-run, repeat-safe upsert idempotency, and invalid batch rollback", async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "forme-test-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "dressvo-test-"));
   const storePath = path.join(tmpDir, "store.json");
   const sampleCsv = path.resolve("data/catalog-sample.csv");
   const invalidCsv = path.resolve("data/catalog-invalid.csv");

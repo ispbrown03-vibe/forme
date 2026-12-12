@@ -18,7 +18,7 @@ export default async function AdminPage() {
         <main className="discovery-screen discovery-screen--scroll" aria-label="Access restricted">
           <header className="site-bar">
             <Link href="/discover" className="wordmark">
-              FORME/
+              DRESSVO/
             </Link>
             <Link href="/discover" className="saved-box">
               ← DISCOVER
@@ -37,9 +37,9 @@ export default async function AdminPage() {
                   ACCESS RESTRICTED.
                 </h1>
                 <p className="summary-copy">
-                  This private beta dashboard is restricted to the FORME administrator account.
+                  This private beta dashboard is restricted to the DRESSVO administrator account.
                 </p>
-                <Link href="/discover" className="forme-btn forme-btn--solid" style={{ marginTop: 14 }}>
+                <Link href="/discover" className="dressvo-btn dressvo-btn--solid" style={{ marginTop: 14 }}>
                   RETURN TO DISCOVER →
                 </Link>
               </div>
@@ -54,10 +54,10 @@ export default async function AdminPage() {
 
   return (
     <div className="viewport-shell">
-      <main className="discovery-screen discovery-screen--scroll" aria-label="FORME Private Beta Admin">
+      <main className="discovery-screen discovery-screen--scroll" aria-label="DRESSVO Private Beta Admin">
         <header className="site-bar">
           <Link href="/discover" className="wordmark">
-            FORME/
+            DRESSVO/
           </Link>
           <nav className="site-nav">
             <Link href="/discover" className="saved-box">
@@ -195,7 +195,7 @@ export default async function AdminPage() {
                     }}
                   >
                     <thead>
-                      <tr style={{ borderBottom: "1px solid var(--forme-red)", textAlign: "left" }}>
+                      <tr style={{ borderBottom: "1px solid var(--dressvo-red)", textAlign: "left" }}>
                         <th style={{ padding: "6px 4px" }}>ACCOUNT ID</th>
                         <th style={{ padding: "6px 4px" }}>SIGNUP</th>
                         <th style={{ padding: "6px 4px" }}>ONBOARD</th>

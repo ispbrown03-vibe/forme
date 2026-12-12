@@ -1,4 +1,4 @@
--- FORME Migration 009:
+-- DRESSVO Migration 009:
 -- 1. Image provenance & permission gate on products (defaults to 'none')
 -- 2. Single-use SHA-256 hashed beta invite codes
 

@@ -23,6 +23,8 @@ export function isTestAccountEmail(email: string): boolean {
   const e = email.trim().toLowerCase();
   if (!e) return true;
   if (
+    e.endsWith("@dressvo.test") ||
+    e.endsWith("@dressvo-test.local") ||
     e.endsWith("@forme.test") ||
     e.endsWith("@forme-test.local") ||
     e.endsWith("@example.com") ||
@@ -30,7 +32,7 @@ export function isTestAccountEmail(email: string): boolean {
   ) {
     return true;
   }
-  if (e.startsWith("formetest+") || e.startsWith("test+")) {
+  if (e.startsWith("dressvotest+") || e.startsWith("formetest+") || e.startsWith("test+")) {
     return true;
   }
   return false;

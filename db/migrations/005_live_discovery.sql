@@ -1,4 +1,4 @@
--- FORME MVP — Migration 005: Size, budget, and live product discovery verification columns
+-- DRESSVO MVP — Migration 005: Size, budget, and live product discovery verification columns
 
 ALTER TABLE taste_profiles
   ADD COLUMN IF NOT EXISTS preferred_size TEXT NOT NULL DEFAULT '',

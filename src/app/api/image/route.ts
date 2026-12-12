@@ -62,7 +62,7 @@ export async function GET(request: Request) {
   try {
     const res = await fetch(target.toString(), {
       headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; FORME/1.0)",
+        "User-Agent": "Mozilla/5.0 (compatible; DRESSVO/1.0)",
         Accept: "image/avif,image/webp,image/jpeg,image/png,image/*;q=0.8",
       },
       redirect: "follow",

@@ -184,7 +184,7 @@ export async function analyzeBoardImages(
     }
   }
 
-  const prompt = `Analyze these fashion Pinterest board screenshots or pin images and extract style preferences strictly from this allowed vocabulary:
+  const prompt = `You are the fashion style assistant for DRESSVO. Analyze these fashion Pinterest board screenshots or pin images and extract style preferences strictly from this allowed vocabulary:
 - style: ${TAG_VOCABULARY.style.join(", ")}
 - color: ${TAG_VOCABULARY.color.join(", ")}
 - category: ${TAG_VOCABULARY.category.join(", ")}
@@ -405,7 +405,7 @@ export async function parseStylistQuery(rawQuery: string): Promise<StylistFilter
     };
   }
 
-  const prompt = `Convert this fashion shopping request into structured catalog filters.
+  const prompt = `You are the personal AI stylist assistant for DRESSVO. Convert this fashion shopping request into structured catalog filters.
 Request: "${trimmed}"
 Allowed categories: ${TAG_VOCABULARY.category.join(", ")}
 Example colors (preserve exact requested colors like "emerald" or "plum", and if the user asks for multiple colors like "emerald or plum", include ALL of them in the "colors" array): ${RECOGNIZED_COLORS.join(", ")}

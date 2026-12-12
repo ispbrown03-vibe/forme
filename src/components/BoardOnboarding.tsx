@@ -402,7 +402,7 @@ export default function BoardOnboarding({
       }
       setBoardStatus(data.profile.boardStatus);
       try {
-        window.sessionStorage.removeItem(`forme:discover-session:${initialProfile.userId}`);
+        window.sessionStorage.removeItem(`dressvo:discover-session:${initialProfile.userId}`);
       } catch {
         // Ignore
       }
@@ -462,11 +462,11 @@ export default function BoardOnboarding({
     <div className="viewport-shell">
       <main
         className="discovery-screen discovery-screen--scroll"
-        aria-label="FORME style onboarding"
+        aria-label="DRESSVO style onboarding"
       >
         <header className="site-bar">
           <Link href="/discover" className="wordmark">
-            FORME/
+            DRESSVO/
           </Link>
           <button type="button" onClick={handleSkip} className="saved-box">
             SKIP →
@@ -476,7 +476,7 @@ export default function BoardOnboarding({
         <div className="intro-strip">
           <div>
             <p className="section-num">(01) STYLE PROFILE</p>
-            <h1 className="headline">TEACH FORME YOUR EYE.</h1>
+            <h1 className="headline">TEACH DRESSVO YOUR EYE.</h1>
           </div>
         </div>
 
@@ -529,7 +529,7 @@ export default function BoardOnboarding({
 
               <button
                 type="button"
-                className="forme-btn forme-btn--solid"
+                className="dressvo-btn dressvo-btn--solid"
                 onClick={openPhotoPicker}
               >
                 CHOOSE PHOTOS ({photos.length}/{MAX_FILES})
@@ -558,7 +558,7 @@ export default function BoardOnboarding({
                   </div>
                   <button
                     type="button"
-                    className="forme-btn forme-btn--outline"
+                    className="dressvo-btn dressvo-btn--outline"
                     disabled={analyzing}
                     onClick={handleAnalyzePhotos}
                   >
@@ -619,7 +619,7 @@ export default function BoardOnboarding({
                 <input
                   id="onboarding-pin-url"
                   type="url"
-                  className="forme-input"
+                  className="dressvo-input"
                   placeholder="Pinterest board link (optional)"
                   value={pinterestUrl}
                   onChange={(e) => setPinterestUrl(e.target.value)}
@@ -627,7 +627,7 @@ export default function BoardOnboarding({
                 <input
                   id="onboarding-ig"
                   type="text"
-                  className="forme-input"
+                  className="dressvo-input"
                   placeholder="Instagram handle (optional, e.g. @thefrankieshop)"
                   value={instagramInput}
                   onChange={(e) => setInstagramInput(e.target.value)}
@@ -635,7 +635,7 @@ export default function BoardOnboarding({
                 {(pinterestUrl.trim() || instagramInput.trim()) && (
                   <button
                     type="button"
-                    className="forme-btn forme-btn--outline"
+                    className="dressvo-btn dressvo-btn--outline"
                     style={{ minHeight: 36, fontSize: 10.5 }}
                     disabled={linkCheckLoading}
                     onClick={handleCheckLinks}
@@ -655,7 +655,7 @@ export default function BoardOnboarding({
                 <input
                   id="onboarding-name"
                   type="text"
-                  className="forme-input"
+                  className="dressvo-input"
                   placeholder="Your name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -774,7 +774,7 @@ export default function BoardOnboarding({
                     max={50000}
                     step={1}
                     inputMode="numeric"
-                    className="forme-input"
+                    className="dressvo-input"
                     placeholder="Enter max price in USD (e.g. 180)"
                     value={budgetDollars}
                     onChange={(e) => setBudgetDollars(e.target.value)}
@@ -828,7 +828,7 @@ export default function BoardOnboarding({
                     type="text"
                     inputMode="numeric"
                     maxLength={10}
-                    className="forme-input"
+                    className="dressvo-input"
                     placeholder="Optional US ZIP code (used only to check delivery)"
                     value={deliveryZip}
                     onChange={(e) => setDeliveryZip(e.target.value)}
@@ -844,7 +844,7 @@ export default function BoardOnboarding({
               </span>
               <input
                 type="search"
-                className="forme-input"
+                className="dressvo-input"
                 aria-label="Search favorite brands"
                 placeholder="Search US shop-ready & inspiration brands..."
                 value={brandSearch}
@@ -998,14 +998,14 @@ export default function BoardOnboarding({
             <div className="summary-controls">
               <button
                 type="button"
-                className="forme-btn forme-btn--outline"
+                className="dressvo-btn dressvo-btn--outline"
                 onClick={handleSkip}
               >
                 SKIP
               </button>
               <button
                 type="button"
-                className="forme-btn forme-btn--solid"
+                className="dressvo-btn dressvo-btn--solid"
                 disabled={saving}
                 onClick={handleSaveProfile}
               >

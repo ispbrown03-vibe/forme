@@ -42,7 +42,7 @@ function ResetForm() {
       <main className="discovery-screen discovery-screen--scroll" aria-label="Choose new password">
       <header className="site-bar">
         <Link href="/" className="wordmark">
-          FORME/
+          DRESSVO/
         </Link>
         <Link href="/login" className="saved-box">
           LOG IN
@@ -82,7 +82,7 @@ function ResetForm() {
               <div className="inline-notice" role="status">
                 <span>{message}</span>
               </div>
-              <Link href="/login" className="forme-btn forme-btn--solid" style={{ marginTop: 10 }}>
+              <Link href="/login" className="dressvo-btn dressvo-btn--solid" style={{ marginTop: 10 }}>
                 SIGN IN WITH NEW PASSWORD →
               </Link>
             </div>
@@ -98,7 +98,7 @@ function ResetForm() {
                   required
                   minLength={8}
                   autoComplete="new-password"
-                  className="forme-input"
+                  className="dressvo-input"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                 />
@@ -106,7 +106,7 @@ function ResetForm() {
 
               <button
                 type="submit"
-                className="forme-btn forme-btn--solid"
+                className="dressvo-btn dressvo-btn--solid"
                 disabled={loading || !token}
               >
                 {loading ? "UPDATING..." : "SET NEW PASSWORD →"}

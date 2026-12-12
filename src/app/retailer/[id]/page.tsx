@@ -19,7 +19,7 @@ export default async function LocalRetailerPage({
       <main className="discovery-screen discovery-screen--scroll" aria-label="Fixture retailer preview">
         <header className="site-bar" style={{ marginBottom: 12 }}>
           <Link href="/discover" className="wordmark">
-            FORME/
+            DRESSVO/
           </Link>
           <span className="saved-box">FIXTURE RETAILER STUB</span>
         </header>
@@ -50,8 +50,8 @@ export default async function LocalRetailerPage({
           <p className="summary-copy">
             Local fixture destination for Loop 01 testing. Live imported catalog rows link directly to their retailer product URLs.
           </p>
-          <Link href="/discover" className="forme-btn forme-btn--solid">
-            ← BACK TO FORME DISCOVERY
+          <Link href="/discover" className="dressvo-btn dressvo-btn--solid">
+            ← BACK TO DRESSVO DISCOVERY
           </Link>
         </div>
       </section>

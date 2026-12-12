@@ -1,4 +1,4 @@
--- FORME MVP — Migration 002: Onboarding style lean & inspiration links
+-- DRESSVO MVP — Migration 002: Onboarding style lean & inspiration links
 
 ALTER TABLE taste_profiles
   ADD COLUMN IF NOT EXISTS style_lean TEXT NOT NULL DEFAULT '',

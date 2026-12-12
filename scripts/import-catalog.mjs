@@ -316,7 +316,7 @@ export async function runImport({ filePath, dryRun = false, localStorePath }) {
   // Local store fallback (transactional atomic replace)
   const storePath =
     localStorePath ||
-    process.env.FORME_LOCAL_STORE_PATH ||
+    process.env.DRESSVO_LOCAL_STORE_PATH ||
     path.join(process.cwd(), "data", "local-dev-store.json");
 
   let db = {

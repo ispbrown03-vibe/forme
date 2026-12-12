@@ -159,7 +159,7 @@ export default function DiscoveryApp({
   // Sync saved count from server & resume exact card when returning from /saved
   useEffect(() => {
     if (!user) return;
-    const sessionKey = `forme:discover-session:${user.id}`;
+    const sessionKey = `dressvo:discover-session:${user.id}`;
     const profileSig = `${initialPreferredSize}|${initialMaxBudgetCents ?? ""}|${initialActiveSeason}|${initialPreferredColors.join(",")}|${initialPreferFastDelivery ? "1" : "0"}|${initialBoardStatus}`;
 
     try {
@@ -189,7 +189,7 @@ export default function DiscoveryApp({
           }
         }
       }
-      const cachedCount = window.sessionStorage.getItem(`forme:savedCount:${user.id}`);
+      const cachedCount = window.sessionStorage.getItem(`dressvo:savedCount:${user.id}`);
       if (cachedCount !== null && /^\d+$/.test(cachedCount)) {
         setSavedCount(Number(cachedCount));
       }
@@ -207,7 +207,7 @@ export default function DiscoveryApp({
           setSavedItems(d.items.slice(0, 10));
         }
         try {
-          window.sessionStorage.setItem(`forme:savedCount:${user.id}`, String(d.count));
+          window.sessionStorage.setItem(`dressvo:savedCount:${user.id}`, String(d.count));
         } catch {
           // Ignore
         }
@@ -336,7 +336,7 @@ export default function DiscoveryApp({
   // Persist current finite batch & card position so Saved -> Discover resumes on the exact same card
   useEffect(() => {
     if (!user || activeFilters || lookSession) return;
-    const sessionKey = `forme:discover-session:${user.id}`;
+    const sessionKey = `dressvo:discover-session:${user.id}`;
     const profileSig = `${preferredSize}|${maxBudgetCents ?? ""}|${activeSeason}|${preferredColors.join(",")}|${preferFastDelivery ? "1" : "0"}|${initialBoardStatus}`;
     try {
       window.sessionStorage.setItem(
@@ -349,7 +349,7 @@ export default function DiscoveryApp({
           batchOffset,
         })
       );
-      window.sessionStorage.setItem(`forme:savedCount:${user.id}`, String(savedCount));
+      window.sessionStorage.setItem(`dressvo:savedCount:${user.id}`, String(savedCount));
     } catch {
       // Ignore storage errors
     }
@@ -1082,11 +1082,11 @@ export default function DiscoveryApp({
     : null;
 
   return (
-    <main className="discovery-screen" aria-label="FORME mobile clothing discovery">
+    <main className="discovery-screen" aria-label="DRESSVO mobile clothing discovery">
       {/* Top Brand & Navigation Bar */}
       <header className="site-bar">
         <Link href={user ? "/discover" : "/"} className="wordmark">
-          FORME/
+          DRESSVO/
         </Link>
         <nav className="site-nav" aria-label="Primary">
           {user ? (
@@ -1220,7 +1220,7 @@ export default function DiscoveryApp({
               aria-label="Outfit reference photo"
               accept="image/jpeg,image/png,image/webp"
               onChange={(e) => setLookFile(e.target.files?.[0] ?? null)}
-              className="forme-input"
+              className="dressvo-input"
               style={{ minWidth: 0, width: "100%", height: 34, padding: "5px 6px", fontSize: 11 }}
             />
             <input
@@ -1230,14 +1230,14 @@ export default function DiscoveryApp({
               max={10000}
               value={lookBudgetInput}
               onChange={(e) => setLookBudgetInput(e.target.value)}
-              className="forme-input"
+              className="dressvo-input"
               style={{ minWidth: 0, width: "100%", height: 34, fontSize: 12 }}
               placeholder="$300"
             />
           </div>
           <button
             type="submit"
-            className="forme-btn forme-btn--solid"
+            className="dressvo-btn dressvo-btn--solid"
             style={{ minHeight: 36, fontSize: 10.5 }}
             disabled={lookLoading}
           >
@@ -1265,7 +1265,7 @@ export default function DiscoveryApp({
             </button>
           </div>
           {lookSession.missing.length > 0 && (
-            <span style={{ fontSize: 9.5, color: "var(--forme-red-dark)" }}>
+            <span style={{ fontSize: 9.5, color: "var(--dressvo-red-dark)" }}>
               MISSING:{" "}
               {lookSession.missing
                 .map((m) => `${m.label.toUpperCase()} (${m.reason})`)
@@ -1365,7 +1365,7 @@ export default function DiscoveryApp({
         <div className="window-bar">
           <span className="window-brand">
             <span className="sq-dot" aria-hidden="true" />{" "}
-            {lookSession ? "SHOP A LOOK" : "FORME"}
+            {lookSession ? "SHOP A LOOK" : "DRESSVO"}
           </span>
           <span id="window-status">{statusText}</span>
         </div>
@@ -1497,7 +1497,7 @@ export default function DiscoveryApp({
               <div className="action-row">
                 <button
                   type="button"
-                  className="forme-btn forme-btn--outline"
+                  className="dressvo-btn dressvo-btn--outline"
                   disabled={!canUndo || isBusy}
                   onClick={handleUndo}
                   aria-label="Undo previous swipe"
@@ -1506,7 +1506,7 @@ export default function DiscoveryApp({
                 </button>
                 <button
                   type="button"
-                  className="forme-btn forme-btn--outline"
+                  className="dressvo-btn dressvo-btn--outline"
                   disabled={isBusy}
                   onClick={() => commitSwipe("pass")}
                   aria-label={lookSession ? "Pass and show another option" : "Pass on this clothing piece"}
@@ -1515,7 +1515,7 @@ export default function DiscoveryApp({
                 </button>
                 <button
                   type="button"
-                  className="forme-btn forme-btn--solid"
+                  className="dressvo-btn dressvo-btn--solid"
                   disabled={isBusy}
                   onClick={() => commitSwipe("like")}
                   aria-label={lookSession ? "Add this piece to the look" : "Like this clothing piece"}
@@ -1613,7 +1613,7 @@ export default function DiscoveryApp({
                   </div>
 
                   {fbError && (
-                    <p style={{ fontSize: 11, color: "var(--forme-red-dark)", marginTop: 4 }} role="alert">
+                    <p style={{ fontSize: 11, color: "var(--dressvo-red-dark)", marginTop: 4 }} role="alert">
                       {fbError}
                     </p>
                   )}
@@ -1636,7 +1636,7 @@ export default function DiscoveryApp({
                   </div>
 
                   <div className="field-group" style={{ marginTop: 6 }}>
-                    <span className="field-label">How well did FORME detect your style?</span>
+                    <span className="field-label">How well did DRESSVO detect your style?</span>
                     <div className="tag-list">
                       {(
                         [
@@ -1659,7 +1659,7 @@ export default function DiscoveryApp({
                   </div>
 
                   <div className="field-group" style={{ marginTop: 6 }}>
-                    <span className="field-label">Would you tell a friend about FORME?</span>
+                    <span className="field-label">Would you tell a friend about DRESSVO?</span>
                     <div className="tag-list">
                       {(["yes", "maybe", "no"] as const).map((val) => (
                         <button
@@ -1681,7 +1681,7 @@ export default function DiscoveryApp({
                     </label>
                     <textarea
                       id="beta-feedback-comments"
-                      className="forme-textarea"
+                      className="dressvo-textarea"
                       placeholder="What felt spot-on or off?"
                       value={fbComments}
                       onChange={(e) => setFbComments(e.target.value)}
@@ -1691,7 +1691,7 @@ export default function DiscoveryApp({
                   <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
                     <button
                       type="submit"
-                      className="forme-btn forme-btn--solid"
+                      className="dressvo-btn dressvo-btn--solid"
                       disabled={fbSaving}
                       style={{ flex: 1 }}
                     >
@@ -1699,7 +1699,7 @@ export default function DiscoveryApp({
                     </button>
                     <button
                       type="button"
-                      className="forme-btn forme-btn--outline"
+                      className="dressvo-btn dressvo-btn--outline"
                       onClick={() => setFeedbackSkipped(true)}
                     >
                       SKIP
@@ -1717,7 +1717,7 @@ export default function DiscoveryApp({
               <div className="summary-controls">
                 <button
                   type="button"
-                  className="forme-btn forme-btn--outline"
+                  className="dressvo-btn dressvo-btn--outline"
                   disabled={!canUndo || isBusy}
                   onClick={handleUndo}
                 >
@@ -1725,7 +1725,7 @@ export default function DiscoveryApp({
                 </button>
                 <button
                   type="button"
-                  className="forme-btn forme-btn--solid"
+                  className="dressvo-btn dressvo-btn--solid"
                   onClick={exitLookMode}
                 >
                   RETURN TO SWIPING →
@@ -1875,7 +1875,7 @@ export default function DiscoveryApp({
                       }}
                       role="alert"
                     >
-                      <p style={{ fontSize: 11, color: "var(--forme-red-dark)" }}>
+                      <p style={{ fontSize: 11, color: "var(--dressvo-red-dark)" }}>
                         {fbError}
                       </p>
                       <button
@@ -1906,7 +1906,7 @@ export default function DiscoveryApp({
                   </div>
 
                   <div className="field-group" style={{ marginTop: 6 }}>
-                    <span className="field-label">How well did FORME detect your style?</span>
+                    <span className="field-label">How well did DRESSVO detect your style?</span>
                     <div className="tag-list">
                       {(
                         [
@@ -1929,7 +1929,7 @@ export default function DiscoveryApp({
                   </div>
 
                   <div className="field-group" style={{ marginTop: 6 }}>
-                    <span className="field-label">Would you tell a friend about FORME?</span>
+                    <span className="field-label">Would you tell a friend about DRESSVO?</span>
                     <div className="tag-list">
                       {(["yes", "maybe", "no"] as const).map((val) => (
                         <button
@@ -1951,7 +1951,7 @@ export default function DiscoveryApp({
                     </label>
                     <textarea
                       id="beta-feedback-comments"
-                      className="forme-textarea"
+                      className="dressvo-textarea"
                       placeholder="What felt spot-on or off?"
                       value={fbComments}
                       onChange={(e) => setFbComments(e.target.value)}
@@ -1961,7 +1961,7 @@ export default function DiscoveryApp({
                   <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
                     <button
                       type="submit"
-                      className="forme-btn forme-btn--solid"
+                      className="dressvo-btn dressvo-btn--solid"
                       disabled={fbSaving}
                       style={{ flex: 1 }}
                     >
@@ -1969,7 +1969,7 @@ export default function DiscoveryApp({
                     </button>
                     <button
                       type="button"
-                      className="forme-btn forme-btn--outline"
+                      className="dressvo-btn dressvo-btn--outline"
                       disabled={fbSkipping}
                       onClick={handleSkipFeedback}
                     >
@@ -1994,14 +1994,14 @@ export default function DiscoveryApp({
                   <>
                     <button
                       type="button"
-                      className="forme-btn forme-btn--outline"
+                      className="dressvo-btn dressvo-btn--outline"
                       onClick={clearStylistFilter}
                     >
                       CLEAR
                     </button>
                     <button
                       type="button"
-                      className="forme-btn forme-btn--solid"
+                      className="dressvo-btn dressvo-btn--solid"
                       onClick={() => runStylistRequest(stylistQuery, true)}
                     >
                       BROADEN COLORS{typeof activeFilters.maxPriceCents === "number"
@@ -2012,13 +2012,13 @@ export default function DiscoveryApp({
                 ) : user && !activeFilters ? (
                   <>
                     {batchTotal === 0 ? (
-                      <Link href="/onboarding" className="forme-btn forme-btn--solid">
+                      <Link href="/onboarding" className="dressvo-btn dressvo-btn--solid">
                         ADJUST PROFILE →
                       </Link>
                     ) : (
                       <button
                         type="button"
-                        className="forme-btn forme-btn--solid"
+                        className="dressvo-btn dressvo-btn--solid"
                         disabled={loadingMore}
                         onClick={() => handleShowMore(false)}
                       >
@@ -2028,7 +2028,7 @@ export default function DiscoveryApp({
                     {preferredColors.length > 0 && !colorsBroadened && (
                       <button
                         type="button"
-                        className="forme-btn forme-btn--outline"
+                        className="dressvo-btn dressvo-btn--outline"
                         disabled={loadingMore}
                         onClick={() => handleShowMore(true)}
                       >
@@ -2038,7 +2038,7 @@ export default function DiscoveryApp({
                     {canUndo && batchTotal > 0 && (
                       <button
                         type="button"
-                        className="forme-btn forme-btn--outline"
+                        className="dressvo-btn dressvo-btn--outline"
                         disabled={!canUndo || isBusy}
                         onClick={handleUndo}
                       >
@@ -2046,14 +2046,14 @@ export default function DiscoveryApp({
                       </button>
                     )}
                     {savedCount > 0 && (
-                      <Link href="/saved" className="forme-btn forme-btn--outline">
+                      <Link href="/saved" className="dressvo-btn dressvo-btn--outline">
                         SAVED ({savedCount})
                       </Link>
                     )}
                     {batchTotal === 0 && (
                       <button
                         type="button"
-                        className="forme-btn forme-btn--outline"
+                        className="dressvo-btn dressvo-btn--outline"
                         disabled={loadingMore}
                         onClick={() => handleShowMore(false)}
                       >
@@ -2065,7 +2065,7 @@ export default function DiscoveryApp({
                   <>
                     <button
                       type="button"
-                      className="forme-btn forme-btn--outline"
+                      className="dressvo-btn dressvo-btn--outline"
                       disabled={!canUndo || isBusy}
                       onClick={handleUndo}
                     >
@@ -2074,7 +2074,7 @@ export default function DiscoveryApp({
                     {activeFilters ? (
                       <button
                         type="button"
-                        className="forme-btn forme-btn--solid"
+                        className="dressvo-btn dressvo-btn--solid"
                         onClick={clearStylistFilter}
                       >
                         CLEAR FILTER →
@@ -2082,7 +2082,7 @@ export default function DiscoveryApp({
                     ) : (
                       <button
                         type="button"
-                        className="forme-btn forme-btn--solid"
+                        className="dressvo-btn dressvo-btn--solid"
                         onClick={handleRestartGuest}
                       >
                         SWIPE AGAIN →

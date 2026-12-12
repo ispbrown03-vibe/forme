@@ -1,6 +1,7 @@
 {
-  "name": "forme-mvp",
+  "name": "dressvo",
   "version": "0.1.0",
+  "description": "DRESSVO — Independent-label clothing discovery. Swipe right on what you love, left on what you don't.",
   "private": true,
   "scripts": {
     "dev": "next dev -H 127.0.0.1 -p 3000",

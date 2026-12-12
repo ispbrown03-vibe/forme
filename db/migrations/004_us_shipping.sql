@@ -1,4 +1,4 @@
--- FORME MVP — Migration 004: Verified US shipping flag on products
+-- DRESSVO MVP — Migration 004: Verified US shipping flag on products
 
 ALTER TABLE products
   ADD COLUMN IF NOT EXISTS ships_to_us BOOLEAN NOT NULL DEFAULT FALSE,

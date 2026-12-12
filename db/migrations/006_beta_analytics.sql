@@ -1,4 +1,4 @@
--- FORME Private Beta — Migration 006: Privacy-safe beta activity analytics
+-- DRESSVO Private Beta — Migration 006: Privacy-safe beta activity analytics
 -- Stores ONLY internal account ID, event name, UTC date, and timestamp.
 -- Never stores uploaded photos or Ask the Stylist query text.
 

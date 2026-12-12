@@ -19,7 +19,7 @@ export default async function SavedPage() {
       <main className="discovery-screen discovery-screen--scroll" aria-label="Saved pieces">
         <header className="site-bar">
           <Link href="/discover" className="wordmark">
-            FORME/
+            DRESSVO/
           </Link>
           <nav className="site-nav">
             <Link href="/discover" className="saved-box">
