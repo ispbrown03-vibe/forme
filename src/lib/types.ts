@@ -5,8 +5,8 @@ export type DecisionType = "like" | "pass";
 export type PassReason =
   | "wrong_color"
   | "wrong_category"
+  | "wrong_style"
   | "wrong_fit"
-  | "dislike_brand"
   | "not_for_me";
 
 export interface Product {
@@ -40,7 +40,8 @@ export interface SwipeDecision {
   userId: string;
   productId: string;
   decision: DecisionType;
-  passReason?: PassReason | null;
+  passReason?: string | null;
+  passReasons?: PassReason[];
   clientRequestId?: string;
   createdAt: string;
   updatedAt: string;

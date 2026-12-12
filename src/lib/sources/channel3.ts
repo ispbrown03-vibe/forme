@@ -180,58 +180,75 @@ function extractSizes(raw: Channel3RawProduct): string[] {
   return [];
 }
 
-const DISCOVERY_ROTATION_QUERIES = [
-  "women tailored blazer jacket",
-  "women chic knitwear sweater",
-  "women wide leg trousers pants",
-  "women minimalist dress",
-  "women crisp button down shirt top",
-  "women structured coat outerwear",
+const CATEGORY_ROTATION = [
+  "blazer",
+  "sweater",
+  "trousers",
+  "coat",
+  "blouse",
+  "jacket",
+  "cardigan",
+  "top",
 ];
 
 function buildSearchQuery(params: SearchParams): string {
-  const parts: string[] = [];
   const offset = params.page ?? params.batchOffset ?? 0;
 
-  // Use recent liked items to guide subsequent Channel3 queries
+  // Identify categories explicitly rejected via "wrong_category" so we don't query them
+  const rejectedCats = new Set<string>();
+  const likedStyles: string[] = [];
   if (params.swipes?.length && params.existingProducts?.length) {
     const byId = new Map(params.existingProducts.map((p) => [p.id, p]));
-    const recentLikes = params.swipes
-      .filter((s) => s.decision === "like")
-      .slice(-5);
-    const likedTerms: string[] = [];
-    for (const s of recentLikes) {
+    for (const s of params.swipes) {
       const prod = byId.get(s.productId);
       if (!prod) continue;
-      if (prod.category) likedTerms.push(prod.category);
-      if (/\bblazer\b/i.test(prod.name)) likedTerms.push("blazer");
-    }
-    if (likedTerms.length > 0 && offset % 2 === 1) {
-      parts.push("women", ...Array.from(new Set(likedTerms)).slice(0, 2));
+      if (s.decision === "pass") {
+        const reasons =
+          Array.isArray(s.passReasons) && s.passReasons.length > 0
+            ? s.passReasons
+            : typeof s.passReason === "string"
+              ? s.passReason.split(",").map((r) => r.trim())
+              : [];
+        if (reasons.includes("wrong_category")) {
+          if (prod.category) rejectedCats.add(prod.category.toLowerCase());
+          if (/\bblazer\b/i.test(prod.name)) rejectedCats.add("blazer");
+        }
+      } else if (s.decision === "like") {
+        for (const t of prod.tags.slice(0, 2)) {
+          if (t && !likedStyles.includes(t)) likedStyles.push(t);
+        }
+      }
     }
   }
 
-  if (parts.length === 0) {
-    if (params.styleTags?.length) {
-      parts.push("women", ...params.styleTags.slice(0, 2));
-    } else if (params.taste?.boardSummary?.style?.length) {
-      parts.push("women", ...params.taste.boardSummary.style.slice(0, 2));
-    }
-  }
+  const allowedCategories = CATEGORY_ROTATION.filter(
+    (c) => !rejectedCats.has(c) && !rejectedCats.has(`${c}s`)
+  );
+  const pickedCategory =
+    (allowedCategories.length > 0 ? allowedCategories : CATEGORY_ROTATION)[
+      offset % (allowedCategories.length > 0 ? allowedCategories.length : CATEGORY_ROTATION.length)
+    ];
+
+  // Combine Gemini-extracted style tags with user's selected brands (Agentic Stylist)
+  const styleTokens = (
+    params.styleTags?.length
+      ? params.styleTags
+      : params.taste?.boardSummary?.style?.length
+        ? params.taste.boardSummary.style
+        : likedStyles
+  ).slice(0, 2);
 
   const brands = params.taste?.favoredBrands || [];
-  if (brands.length > 0) {
-    // Rotate through user's favorite brands across batches so endless scroll stays varied
-    const pickedBrand = brands[offset % brands.length];
-    parts.push(pickedBrand);
-  }
+  const parts: string[] = ["women"];
 
-  if (parts.length <= 1) {
-    parts.push(DISCOVERY_ROTATION_QUERIES[offset % DISCOVERY_ROTATION_QUERIES.length]);
-  } else if (offset > 0) {
-    const extra = ["blazer", "sweater", "top", "trousers", "dress", "jacket"][offset % 6];
-    parts.push(extra);
+  // Include selected brand on primary pages; broaden to style-only across all brands on overflow pages
+  if (brands.length > 0 && offset < brands.length * 2) {
+    parts.push(brands[offset % brands.length]);
   }
+  if (styleTokens.length > 0) {
+    parts.push(...styleTokens);
+  }
+  parts.push(pickedCategory);
 
   return parts.join(" ").trim();
 }

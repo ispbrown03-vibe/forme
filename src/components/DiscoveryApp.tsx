@@ -11,11 +11,11 @@ import type { AuthUser, PassReason, Product, StylistFilters } from "@/lib/types"
 const MAX_DAILY_DECK = 60;
 
 const PASS_REASON_OPTIONS: Array<{ value: PassReason; label: string; hint: string }> = [
-  { value: "wrong_color", label: "1. Wrong Color", hint: "Show less of this color" },
-  { value: "wrong_category", label: "2. Wrong Category", hint: "Show less of this item type" },
-  { value: "wrong_fit", label: "3. Wrong Fit / Cut", hint: "Adjust silhouette & cut" },
-  { value: "dislike_brand", label: "4. Don't like this brand", hint: "Hide this brand" },
-  { value: "not_for_me", label: "5. Just not for me", hint: "Keep brand, tweak style" },
+  { value: "wrong_color", label: "Wrong Color", hint: "Show less of this color" },
+  { value: "wrong_category", label: "Wrong Category", hint: "Show less of this item type" },
+  { value: "wrong_style", label: "Not my style / silhouette", hint: "Adjust aesthetic & silhouette" },
+  { value: "wrong_fit", label: "Wrong fit", hint: "Adjust cut & proportions" },
+  { value: "not_for_me", label: "Just not for me", hint: "Keep brand, refine taste" },
 ];
 
 interface LookSlot {
@@ -137,9 +137,11 @@ export default function DiscoveryApp({
     initialDeck.map((p) => p.id)
   );
   const shownIdsRef = useRef<string[]>(initialDeck.map((p) => p.id));
+  const swipedIdsRef = useRef<Set<string>>(new Set());
   const [batchOffset, setBatchOffset] = useState<number>(0);
   const [swipedInSession, setSwipedInSession] = useState<number>(0);
   const [pendingPassCard, setPendingPassCard] = useState<Product | null>(null);
+  const [selectedPassReasons, setSelectedPassReasons] = useState<PassReason[]>([]);
   const [nextPageToken, setNextPageToken] = useState<string | null>(initialNextPageToken);
   const [loadingMore, setLoadingMore] = useState<boolean>(false);
   const [hasMoreItems, setHasMoreItems] = useState<boolean>(initialHasMore);
@@ -540,7 +542,7 @@ export default function DiscoveryApp({
     async (
       decision: "like" | "pass",
       retryContext?: { productId: string; requestId: string },
-      passReason?: PassReason
+      passReasons?: PassReason[]
     ) => {
       if (isBusy) return;
 
@@ -656,7 +658,9 @@ export default function DiscoveryApp({
           body: JSON.stringify({
             productId: target.id,
             decision,
-            ...(decision === "pass" && passReason ? { passReason } : {}),
+            ...(decision === "pass" && passReasons && passReasons.length > 0
+              ? { passReasons }
+              : {}),
             clientRequestId: requestId,
           }),
         });
@@ -694,7 +698,11 @@ export default function DiscoveryApp({
               prev ? prev.filter((p) => p.id !== target.id) : prev
             );
           } else {
-            // Endless feed (capped at 60/day): increment counter & pop swiped card cleanly
+            // Endless feed (capped at 60/day): record swiped ID, increment counter & pop card
+            swipedIdsRef.current.add(target.id);
+            if (!shownIdsRef.current.includes(target.id)) {
+              shownIdsRef.current = [...shownIdsRef.current, target.id];
+            }
             setSwipedInSession((c) => c + 1);
             setDeck((prev) => {
               const remaining = prev.filter((p) => p.id !== target.id);
@@ -827,19 +835,27 @@ export default function DiscoveryApp({
       return;
     }
     setDragDx(0);
+    setSelectedPassReasons([]);
     setPendingPassCard(activeCard);
   }, [activeCard, commitSwipe, isBusy, lookSession, user]);
 
-  const handleSelectPassReason = useCallback(
-    (reason: PassReason) => {
-      setPendingPassCard(null);
-      void commitSwipe("pass", undefined, reason);
-    },
-    [commitSwipe]
-  );
+  const togglePassReason = useCallback((reason: PassReason) => {
+    setSelectedPassReasons((prev) =>
+      prev.includes(reason) ? prev.filter((r) => r !== reason) : [...prev, reason]
+    );
+  }, []);
+
+  const submitPassReasons = useCallback(() => {
+    const reasons: PassReason[] =
+      selectedPassReasons.length > 0 ? selectedPassReasons : ["not_for_me"];
+    setPendingPassCard(null);
+    setSelectedPassReasons([]);
+    void commitSwipe("pass", undefined, reasons);
+  }, [commitSwipe, selectedPassReasons]);
 
   // Endless feed ("Instagram Reels" feel, capped at 60 items/day): automatically prefetch
   // the next page of 10 in the background as the user nears the end of the stack (<= 4 left).
+  // Strictly filters out every shown/swiped ID and auto-advances immediately if a page has only seen items.
   const prefetchNextBatch = useCallback(async () => {
     if (
       !user ||
@@ -854,60 +870,78 @@ export default function DiscoveryApp({
     }
     prefetchingRef.current = true;
     try {
-      const nextPage = batchOffset + 1;
-      const res = await fetch("/api/discover", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          page: nextPage,
-          offset: nextPage,
-          batchOffset: nextPage,
-          pageToken: nextPageToken,
-          excludeIds: shownIdsRef.current,
-          forceLiveSearch: true,
-          broadenColors: colorsBroadened,
-        }),
-      });
-      if (!res.ok) return;
-      const data = await res.json();
-      const incoming: Product[] = Array.isArray(data.deck) ? data.deck : [];
-      const newToken =
-        typeof data.nextPageToken === "string" && data.nextPageToken.trim()
-          ? data.nextPageToken.trim()
-          : null;
-      setBatchOffset(nextPage);
+      let currentPage = batchOffset;
+      let currentToken = nextPageToken;
 
-      const alreadyShown = new Set(shownIdsRef.current);
-      const remainingAllowance = Math.max(0, MAX_DAILY_DECK - shownIdsRef.current.length);
-      const uniqueIncoming = incoming
-        .filter((p) => !alreadyShown.has(p.id))
-        .slice(0, remainingAllowance);
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const nextPage = currentPage + 1;
+        const excludeAll = Array.from(
+          new Set([...shownIdsRef.current, ...Array.from(swipedIdsRef.current)])
+        );
+        const res = await fetch("/api/discover", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            page: nextPage,
+            offset: nextPage,
+            batchOffset: nextPage,
+            pageToken: currentToken,
+            excludeIds: excludeAll,
+            forceLiveSearch: true,
+            broadenColors: colorsBroadened,
+          }),
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        const incoming: Product[] = Array.isArray(data.deck) ? data.deck : [];
+        const newToken =
+          typeof data.nextPageToken === "string" && data.nextPageToken.trim()
+            ? data.nextPageToken.trim()
+            : null;
+        currentPage = nextPage;
+        setBatchOffset(nextPage);
 
-      if (uniqueIncoming.length === 0) {
-        // Clear cursor so the next page rotates to a fresh brand/query instead of looping
-        setNextPageToken(null);
-        setHasMoreItems(data.hasMore === true && nextPage < 12);
-        return;
-      }
+        const alreadyShown = new Set([
+          ...shownIdsRef.current,
+          ...Array.from(swipedIdsRef.current),
+        ]);
+        const remainingAllowance = Math.max(0, MAX_DAILY_DECK - shownIdsRef.current.length);
+        const uniqueIncoming = incoming
+          .filter((p) => !alreadyShown.has(p.id))
+          .slice(0, remainingAllowance);
 
-      setNextPageToken(newToken);
-      const nextShown = Array.from(
-        new Set([...shownIdsRef.current, ...uniqueIncoming.map((p) => p.id)])
-      );
-      shownIdsRef.current = nextShown;
-      setShownIds(nextShown);
-      setDeck((prev) => {
-        const existingIds = new Set(prev.map((p) => p.id));
-        const fresh = uniqueIncoming.filter((p) => !existingIds.has(p.id));
-        if (fresh.length === 0) return prev;
-        setBatchTotal((bt) => bt + fresh.length);
-        return [...prev, ...fresh];
-      });
-      setHasMoreItems(
-        nextShown.length < MAX_DAILY_DECK && (data.hasMore !== false || Boolean(newToken))
-      );
-      if (typeof data.totalCatalog === "number") {
-        setTotalCatalog(data.totalCatalog);
+        if (uniqueIncoming.length > 0) {
+          setNextPageToken(newToken);
+          const nextShown = Array.from(
+            new Set([...shownIdsRef.current, ...uniqueIncoming.map((p) => p.id)])
+          );
+          shownIdsRef.current = nextShown;
+          setShownIds(nextShown);
+          setDeck((prev) => {
+            const existingIds = new Set(prev.map((p) => p.id));
+            const fresh = uniqueIncoming.filter(
+              (p) => !existingIds.has(p.id) && !swipedIdsRef.current.has(p.id)
+            );
+            if (fresh.length === 0) return prev;
+            setBatchTotal((bt) => bt + fresh.length);
+            return [...prev, ...fresh];
+          });
+          setHasMoreItems(
+            nextShown.length < MAX_DAILY_DECK && (data.hasMore !== false || Boolean(newToken))
+          );
+          if (typeof data.totalCatalog === "number") {
+            setTotalCatalog(data.totalCatalog);
+          }
+          return;
+        }
+
+        // Page returned only already-seen items: force-advance immediately to next_page_token or next brand/Tier 2 page
+        currentToken = newToken && newToken !== currentToken ? newToken : null;
+        setNextPageToken(currentToken);
+        if (!currentToken && nextPage >= 12) {
+          setHasMoreItems(false);
+          return;
+        }
       }
     } catch {
       // Background prefetch errors must never interrupt swiping
@@ -2353,33 +2387,60 @@ export default function DiscoveryApp({
               Why did you pass?
             </h2>
             <p style={{ margin: 0, fontSize: 12, opacity: 0.7 }}>
-              {pendingPassCard.brand} · {pendingPassCard.name}
+              {pendingPassCard.brand} · {pendingPassCard.name} (select all that apply)
             </p>
             <div style={{ display: "grid", gap: 8, marginTop: 4 }}>
-              {PASS_REASON_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => handleSelectPassReason(opt.value)}
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    alignItems: "flex-start",
-                    gap: 2,
-                    padding: "10px 12px",
-                    border: "1px solid var(--line, rgba(18,21,28,0.22))",
-                    background: "#ffffff",
-                    color: "var(--ink, #12151c)",
-                    cursor: "pointer",
-                    textAlign: "left",
-                    fontFamily: "inherit",
-                  }}
-                >
-                  <span style={{ fontWeight: 700, fontSize: 13 }}>{opt.label}</span>
-                  <span style={{ fontSize: 11, opacity: 0.65 }}>{opt.hint}</span>
-                </button>
-              ))}
+              {PASS_REASON_OPTIONS.map((opt) => {
+                const checked = selectedPassReasons.includes(opt.value);
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="checkbox"
+                    aria-checked={checked}
+                    onClick={() => togglePassReason(opt.value)}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 10,
+                      padding: "10px 12px",
+                      border: checked
+                        ? "1.5px solid var(--ink, #12151c)"
+                        : "1px solid var(--line, rgba(18,21,28,0.22))",
+                      background: checked ? "var(--ink, #12151c)" : "#ffffff",
+                      color: checked ? "#ffffff" : "var(--ink, #12151c)",
+                      cursor: "pointer",
+                      textAlign: "left",
+                      fontFamily: "inherit",
+                    }}
+                  >
+                    <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                      <span style={{ fontWeight: 700, fontSize: 13 }}>{opt.label}</span>
+                      <span style={{ fontSize: 11, opacity: checked ? 0.85 : 0.65 }}>
+                        {opt.hint}
+                      </span>
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      style={{ fontSize: 15, fontWeight: 700, flexShrink: 0 }}
+                    >
+                      {checked ? "☑" : "☐"}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
+            <button
+              type="button"
+              className="dressvo-btn dressvo-btn--solid"
+              onClick={submitPassReasons}
+              style={{ marginTop: 4 }}
+            >
+              {selectedPassReasons.length > 0
+                ? `PASS (${selectedPassReasons.length} SELECTED) →`
+                : "PASS →"}
+            </button>
           </div>
         </div>
       )}

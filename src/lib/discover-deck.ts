@@ -8,7 +8,7 @@ import {
 } from "./live-discovery";
 import { isAllowedDefaultApparel } from "./products/apparel-filter";
 import { isImageDisplayable } from "./products/image-permission";
-import { interleaveBrands, rankUnseenProducts } from "./ranking";
+import { enforceBatchDiversity, rankUnseenProducts } from "./ranking";
 import { resolveRetailerSizeMatch } from "./size-charts";
 import { createDefaultSourceRegistry, normalizedToProduct } from "./sources";
 import {
@@ -433,20 +433,22 @@ export async function buildDiscoverDeck(params: {
     }
   }
 
-  const interleavedDeck = interleaveBrands(deck);
+  // Enforce Anti-Variation Diversity across the combined 3-tier batch:
+  // max 2 items per brand AND max 2 items per specific category in any batch of 10
+  const diversifiedDeck = enforceBatchDiversity(deck, FINITE_DECK_SIZE);
 
   console.info(
     `[discover-tiers] user=${userId} page=${page} tier1Brand=${tier1Count} tier2Vibe=${tier2Count} ` +
-      `tier3SizeBudget=${tier3Count} finalDeck=${interleavedDeck.length} nextPageToken=${Boolean(nextPageToken)}`
+      `tier3SizeBudget=${tier3Count} finalDeck=${diversifiedDeck.length} nextPageToken=${Boolean(nextPageToken)}`
   );
 
   const hasMore =
     Boolean(nextPageToken) ||
-    afterSizeFilter.length > interleavedDeck.length ||
-    (favoredBrandSet.size > 0 && page < favoredBrandSet.size + 6);
+    afterSizeFilter.length > diversifiedDeck.length ||
+    page < 12;
 
   const emptyReason =
-    interleavedDeck.length === 0
+    diversifiedDeck.length === 0
       ? buildEmptyReason({ allUnseen: allUnseenMerged, taste, excludeCount: excludeSet.size })
       : null;
 
@@ -455,7 +457,7 @@ export async function buildDiscoverDeck(params: {
   const lastDecision = swipes.length > 0 ? swipes[swipes.length - 1] : null;
 
   return {
-    deck: interleavedDeck,
+    deck: diversifiedDeck,
     mode,
     totalCatalog: workingProducts.length,
     savedCount,

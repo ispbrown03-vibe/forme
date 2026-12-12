@@ -720,6 +720,29 @@ export async function updateProductVerification(
 // Swipe Decisions & Saved
 // ---------------------------------------------------------------------------
 
+const VALID_PASS_REASONS = new Set([
+  "wrong_color",
+  "wrong_category",
+  "wrong_style",
+  "wrong_fit",
+  "not_for_me",
+]);
+
+function parsePassReasons(raw: unknown): SwipeDecision["passReasons"] {
+  if (Array.isArray(raw)) {
+    return raw
+      .map((s) => String(s).trim())
+      .filter((s) => VALID_PASS_REASONS.has(s)) as SwipeDecision["passReasons"];
+  }
+  if (typeof raw === "string" && raw.trim()) {
+    return raw
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => VALID_PASS_REASONS.has(s)) as SwipeDecision["passReasons"];
+  }
+  return [];
+}
+
 export async function listUserSwipes(userId: string): Promise<SwipeDecision[]> {
   if (isNeonConfigured()) {
     const pool = getPgPool();
@@ -735,7 +758,8 @@ export async function listUserSwipes(userId: string): Promise<SwipeDecision[]> {
       userId: r.user_id,
       productId: r.product_id,
       decision: r.decision as DecisionType,
-      passReason: (r.pass_reason as SwipeDecision["passReason"]) ?? null,
+      passReason: r.pass_reason ? String(r.pass_reason) : null,
+      passReasons: parsePassReasons(r.pass_reason),
       clientRequestId: r.client_request_id ?? undefined,
       createdAt: new Date(r.created_at).toISOString(),
       updatedAt: new Date(r.updated_at).toISOString(),
@@ -745,6 +769,10 @@ export async function listUserSwipes(userId: string): Promise<SwipeDecision[]> {
   const db = readLocalDb();
   return db.swipeDecisions
     .filter((s) => s.userId === userId)
+    .map((s) => ({
+      ...s,
+      passReasons: s.passReasons ?? parsePassReasons(s.passReason),
+    }))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
@@ -752,11 +780,23 @@ export async function recordSwipeDecision(params: {
   userId: string;
   productId: string;
   decision: DecisionType;
-  passReason?: SwipeDecision["passReason"];
+  passReason?: string | null;
+  passReasons?: SwipeDecision["passReasons"];
   clientRequestId?: string;
 }): Promise<{ swipe: SwipeDecision; deduplicated: boolean }> {
   const now = new Date().toISOString();
-  const passReason = params.decision === "pass" ? (params.passReason ?? null) : null;
+  const normalizedReasons =
+    params.decision === "pass"
+      ? parsePassReasons(
+          params.passReasons && params.passReasons.length > 0
+            ? params.passReasons
+            : params.passReason
+        )
+      : [];
+  const passReason =
+    params.decision === "pass" && normalizedReasons && normalizedReasons.length > 0
+      ? normalizedReasons.join(",")
+      : null;
 
   if (isNeonConfigured()) {
     const pool = getPgPool();

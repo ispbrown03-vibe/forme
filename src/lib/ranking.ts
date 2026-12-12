@@ -135,8 +135,8 @@ export function isNearDuplicate(a: Product, b: Product): boolean {
 export interface PassPenaltyMaps {
   color: Record<string, number>;
   category: Record<string, number>;
+  style: Record<string, number>;
   fit: Record<string, number>;
-  brand: Record<string, number>;
 }
 
 const FIT_SILHOUETTE_TOKENS = new Set([
@@ -163,13 +163,53 @@ const FIT_SILHOUETTE_TOKENS = new Set([
   "double-breasted",
 ]);
 
+const STYLE_ATTRIBUTE_TOKENS = new Set([
+  "minimalist",
+  "tailored",
+  "classic",
+  "vintage",
+  "romantic",
+  "boho",
+  "streetwear",
+  "casual",
+  "evening",
+  "workwear",
+  "preppy",
+  "edgy",
+  "colorful",
+  "editorial",
+  "quiet-luxury",
+  "athletic",
+  "athleisure",
+  "floral",
+  "ruffle",
+  "lace",
+  "plaid",
+  "striped",
+  "satin",
+  "silk",
+  "leather",
+  ...FIT_SILHOUETTE_TOKENS,
+]);
+
+export function specificCategoryKey(p: { name?: string; category?: string }): string {
+  const name = (p.name || "").toLowerCase();
+  const cat = (p.category || "").trim().toLowerCase();
+  if (/\bblazer\b/.test(name)) return "blazers";
+  if (/\b(sweater|cardigan|pullover|knit)\b/.test(name)) return "knitwear";
+  if (/\b(coat|trench|parka|overcoat)\b/.test(name)) return "coats";
+  if (/\b(dress|gown|sundress)\b/.test(name)) return "dresses";
+  if (/\b(short|shorts|skort)\b/.test(name)) return "shorts";
+  return cat || "tops";
+}
+
 /**
- * Nuanced pass-reason penalties (NO brand muting unless explicitly chosen):
- * - wrong_color    -> color -50 (brand untouched)
- * - wrong_category -> category -100 (brand untouched)
- * - wrong_fit      -> fit/silhouette tags -35 (brand untouched)
- * - dislike_brand  -> brand -100
- * - not_for_me     -> color -20 and category -20 (brand untouched)
+ * Nuanced multi-select attribute pass penalties (Agentic Stylist — NO brand muting):
+ * - wrong_color    -> color -50
+ * - wrong_category -> specific category -100
+ * - wrong_style    -> style/silhouette tags -40
+ * - wrong_fit      -> fit/cut tags -35
+ * - not_for_me     -> color -20 and category -20
  */
 export function buildPassPenalties(
   swipes: SwipeDecision[],
@@ -178,8 +218,8 @@ export function buildPassPenalties(
   const penalties: PassPenaltyMaps = {
     color: {},
     category: {},
+    style: {},
     fit: {},
-    brand: {},
   };
 
   for (const swipe of swipes) {
@@ -187,37 +227,50 @@ export function buildPassPenalties(
     const product = productsById.get(swipe.productId);
     if (!product) continue;
 
-    const reason = swipe.passReason ?? "not_for_me";
-    const color = product.color.trim().toLowerCase();
-    const category = product.category.trim().toLowerCase();
-    const brand = product.brand.trim().toLowerCase();
+    const reasons =
+      Array.isArray(swipe.passReasons) && swipe.passReasons.length > 0
+        ? swipe.passReasons
+        : typeof swipe.passReason === "string" && swipe.passReason.trim()
+          ? swipe.passReason.split(",").map((s) => s.trim()).filter(Boolean)
+          : ["not_for_me"];
 
-    if (reason === "wrong_color") {
-      if (color && color !== "neutral") {
-        penalties.color[color] = (penalties.color[color] ?? 0) - 50;
-      }
-    } else if (reason === "wrong_category") {
-      if (category) {
-        penalties.category[category] = (penalties.category[category] ?? 0) - 100;
-      }
-    } else if (reason === "wrong_fit") {
-      const tags = distinctProductTags(product);
-      for (const t of tags) {
-        if (FIT_SILHOUETTE_TOKENS.has(t)) {
-          penalties.fit[t] = (penalties.fit[t] ?? 0) - 35;
+    const color = product.color.trim().toLowerCase();
+    const specCat = specificCategoryKey(product);
+    const baseCat = product.category.trim().toLowerCase();
+    const tags = distinctProductTags(product);
+
+    for (const reason of reasons) {
+      if (reason === "wrong_color") {
+        if (color && color !== "neutral") {
+          penalties.color[color] = (penalties.color[color] ?? 0) - 50;
         }
-      }
-    } else if (reason === "dislike_brand") {
-      if (brand) {
-        penalties.brand[brand] = (penalties.brand[brand] ?? 0) - 100;
-      }
-    } else {
-      // "not_for_me": penalize specific color & category by -20, leave brand alone
-      if (color && color !== "neutral") {
-        penalties.color[color] = (penalties.color[color] ?? 0) - 20;
-      }
-      if (category) {
-        penalties.category[category] = (penalties.category[category] ?? 0) - 20;
+      } else if (reason === "wrong_category") {
+        if (specCat) {
+          penalties.category[specCat] = (penalties.category[specCat] ?? 0) - 100;
+        }
+        if (baseCat && baseCat !== specCat) {
+          penalties.category[baseCat] = (penalties.category[baseCat] ?? 0) - 80;
+        }
+      } else if (reason === "wrong_style") {
+        for (const t of tags) {
+          if (STYLE_ATTRIBUTE_TOKENS.has(t)) {
+            penalties.style[t] = (penalties.style[t] ?? 0) - 40;
+          }
+        }
+      } else if (reason === "wrong_fit") {
+        for (const t of tags) {
+          if (FIT_SILHOUETTE_TOKENS.has(t)) {
+            penalties.fit[t] = (penalties.fit[t] ?? 0) - 35;
+          }
+        }
+      } else {
+        // "not_for_me": penalize specific color & category by -20, leave brand untouched
+        if (color && color !== "neutral") {
+          penalties.color[color] = (penalties.color[color] ?? 0) - 20;
+        }
+        if (specCat) {
+          penalties.category[specCat] = (penalties.category[specCat] ?? 0) - 20;
+        }
       }
     }
   }
@@ -226,9 +279,76 @@ export function buildPassPenalties(
 }
 
 /**
- * Brand interleaving: guarantees the deck NEVER shows more than 2 items
- * from the exact same brand in a row whenever another brand is available.
+ * Anti-Variation Diversity & Brand Interleaving:
+ * In any batch of `batchSize` (default 10) items:
+ * - Maximum 2 items from the same brand
+ * - Maximum 2 items from the same specific category (e.g. blazers, dresses, knitwear)
+ * - Never more than 2 items from the exact same brand in a row
  */
+export function enforceBatchDiversity<T extends { brand: string; category: string; name?: string }>(
+  items: T[],
+  batchSize = 10
+): T[] {
+  const pool = [...items];
+  const out: T[] = [];
+  const brandCounts = new Map<string, number>();
+  const catCounts = new Map<string, number>();
+
+  while (pool.length > 0 && out.length < batchSize) {
+    const n = out.length;
+    const prevBrand = n >= 1 ? out[n - 1].brand.trim().toLowerCase() : null;
+    const prev2Brand = n >= 2 ? out[n - 2].brand.trim().toLowerCase() : null;
+    const prevCat = n >= 1 ? specificCategoryKey(out[n - 1]) : null;
+
+    // Pass 1: strict max 2 per brand AND max 2 per category AND avoid back-to-back same brand/cat
+    let chosenIdx = pool.findIndex((c) => {
+      const b = c.brand.trim().toLowerCase();
+      const cat = specificCategoryKey(c);
+      if ((brandCounts.get(b) ?? 0) >= 2) return false;
+      if ((catCounts.get(cat) ?? 0) >= 2) return false;
+      if (prevBrand && b === prevBrand) return false;
+      if (prevCat && cat === prevCat) return false;
+      return true;
+    });
+
+    // Pass 2: strict max 2 per brand AND max 2 per category (allow adjacent if needed, never 3-in-a-row)
+    if (chosenIdx === -1) {
+      chosenIdx = pool.findIndex((c) => {
+        const b = c.brand.trim().toLowerCase();
+        const cat = specificCategoryKey(c);
+        if ((brandCounts.get(b) ?? 0) >= 2) return false;
+        if ((catCounts.get(cat) ?? 0) >= 2) return false;
+        if (prevBrand && prev2Brand && prevBrand === prev2Brand && b === prevBrand) return false;
+        return true;
+      });
+    }
+
+    // Pass 3: relax category cap only if needed to fill remaining slots, still keep brand <= 2
+    if (chosenIdx === -1) {
+      chosenIdx = pool.findIndex((c) => {
+        const b = c.brand.trim().toLowerCase();
+        return (brandCounts.get(b) ?? 0) < 2;
+      });
+    }
+
+    // Pass 4: avoid 3 in a row from the same brand
+    if (chosenIdx === -1 && prevBrand && prev2Brand && prevBrand === prev2Brand) {
+      chosenIdx = pool.findIndex((c) => c.brand.trim().toLowerCase() !== prevBrand);
+    }
+
+    if (chosenIdx === -1) chosenIdx = 0;
+
+    const picked = pool.splice(chosenIdx, 1)[0];
+    const b = picked.brand.trim().toLowerCase();
+    const cat = specificCategoryKey(picked);
+    brandCounts.set(b, (brandCounts.get(b) ?? 0) + 1);
+    catCounts.set(cat, (catCounts.get(cat) ?? 0) + 1);
+    out.push(picked);
+  }
+
+  return out;
+}
+
 export function interleaveBrands<T extends { brand: string }>(items: T[]): T[] {
   const pool = [...items];
   const out: T[] = [];
@@ -240,7 +360,6 @@ export function interleaveBrands<T extends { brand: string }>(items: T[]): T[] {
 
     let chosenIdx = 0;
     if (prev1 && prev2 && prev1 === prev2) {
-      // Strictly avoid 3 in a row from the exact same brand
       const altIdx = pool.findIndex(
         (c) => c.brand.trim().toLowerCase() !== prev1
       );
@@ -676,7 +795,7 @@ export function rankUnseenProducts(params: {
       styleBonus = Math.min(1.5, exactHits * 0.75 + synHits * 0.25);
     }
 
-    // Seasonal ranking signal
+    // Seasonal ranking signal + heavy Winter penalty for non-winter dresses, shorts, and sandals
     let seasonBonus = 0;
     if (seasonRules) {
       const tagSet = new Set(tags);
@@ -684,6 +803,18 @@ export function rankUnseenProducts(params: {
       const hasPenalize = seasonRules.penalize.some((kw) => tagSet.has(kw));
       if (hasBoost) seasonBonus += 0.35;
       else if (hasPenalize) seasonBonus -= 0.15;
+    }
+    if (activeSeason === "winter") {
+      const text = ` ${product.name} ${product.category} ${product.tags.join(" ")} `.toLowerCase();
+      const isWarmWeatherPiece =
+        product.category.toLowerCase() === "dresses" ||
+        /\b(dress|dresses|sundress|short|shorts|skort|sandal|sandals)\b/.test(text);
+      const isWinterMaterial = /\b(wool|knit|heavy|cashmere|sweater|velvet|winter|layering|fleece|mohair)\b/.test(
+        text
+      );
+      if (isWarmWeatherPiece && !isWinterMaterial) {
+        seasonBonus -= 60;
+      }
     }
 
     // Bonus for custom title-token matches not already in coreTags
@@ -699,15 +830,17 @@ export function rankUnseenProducts(params: {
     const brandAff = affinities[`brand:${product.brand.trim().toLowerCase()}`] ?? 0;
     const modestBrandBoost = Math.max(-0.35, Math.min(0.35, brandAff * 0.15));
 
-    // Nuanced attribute-level pass penalties (NO brand muting unless dislike_brand)
+    // Nuanced attribute-level pass penalties (Agentic Stylist: NO brand muting)
     const prodColor = product.color.trim().toLowerCase();
     const prodCategory = product.category.trim().toLowerCase();
-    const prodBrand = product.brand.trim().toLowerCase();
+    const specCat = specificCategoryKey(product);
     const colorPenalty = prodColor ? (passPenalties.color[prodColor] ?? 0) : 0;
-    const categoryPenalty = prodCategory ? (passPenalties.category[prodCategory] ?? 0) : 0;
-    const brandPenalty = prodBrand ? (passPenalties.brand[prodBrand] ?? 0) : 0;
+    const categoryPenalty =
+      (specCat ? (passPenalties.category[specCat] ?? 0) : 0) +
+      (prodCategory && prodCategory !== specCat ? (passPenalties.category[prodCategory] ?? 0) : 0);
+    const stylePenalty = tags.reduce((acc, t) => acc + (passPenalties.style[t] ?? 0), 0);
     const fitPenalty = tags.reduce((acc, t) => acc + (passPenalties.fit[t] ?? 0), 0);
-    const nuancedPenalty = colorPenalty + categoryPenalty + brandPenalty + fitPenalty;
+    const nuancedPenalty = colorPenalty + categoryPenalty + stylePenalty + fitPenalty;
 
     const comboAff = prodColor && prodCategory ? (affinities[`combo:${prodColor}::${prodCategory}`] ?? 0) : 0;
     const catAff = prodCategory ? (affinities[`cat:${prodCategory}`] ?? 0) : 0;
@@ -811,9 +944,10 @@ export function rankUnseenProducts(params: {
     return out;
   };
 
-  const result = interleaveBrands([
+  const ordered = [
     ...orderPool(clothingPool),
     ...orderPool(accessoryPool),
-  ]);
-  return typeof limit === "number" && limit > 0 ? result.slice(0, limit) : result;
+  ];
+  const batchCap = typeof limit === "number" && limit > 0 ? limit : ordered.length;
+  return enforceBatchDiversity(ordered, batchCap);
 }

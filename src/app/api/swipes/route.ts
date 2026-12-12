@@ -12,12 +12,19 @@ import {
   recordSwipeDecision,
 } from "@/lib/store";
 
+const PassReasonEnum = z.enum([
+  "wrong_color",
+  "wrong_category",
+  "wrong_style",
+  "wrong_fit",
+  "not_for_me",
+]);
+
 const SwipeSchema = z.object({
   productId: z.string().min(1),
   decision: z.enum(["like", "pass"]),
-  passReason: z
-    .enum(["wrong_color", "wrong_category", "wrong_fit", "dislike_brand", "not_for_me"])
-    .optional(),
+  passReason: PassReasonEnum.optional(),
+  passReasons: z.array(PassReasonEnum).max(5).optional(),
   clientRequestId: z.string().max(120).optional(),
 });
 
@@ -53,6 +60,7 @@ export async function POST(request: Request) {
       productId: parsed.data.productId,
       decision: parsed.data.decision,
       passReason: parsed.data.passReason,
+      passReasons: parsed.data.passReasons,
       clientRequestId: parsed.data.clientRequestId,
     });
 
