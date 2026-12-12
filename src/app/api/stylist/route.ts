@@ -4,12 +4,19 @@ import { parseStylistQuery } from "@/lib/ai";
 import { getCurrentUser } from "@/lib/auth";
 import { isHardBlockedBabyOrKids } from "@/lib/products/apparel-filter";
 import { isImageDisplayable } from "@/lib/products/image-permission";
-import { enforceBatchDiversity } from "@/lib/ranking";
+import {
+  buildLikeBoosts,
+  buildPassPenalties,
+  distinctProductTags,
+  enforceBatchDiversity,
+  priceBracketKey,
+} from "@/lib/ranking";
 import { normalizedToProduct } from "@/lib/sources";
 import { createChannel3Source } from "@/lib/sources/channel3";
 import {
   getTasteProfile,
   listProducts,
+  listUserSwipes,
   upsertDiscoveredProducts,
 } from "@/lib/store";
 import type { Product } from "@/lib/types";
@@ -91,7 +98,10 @@ export async function POST(request: Request) {
       listProducts({ activeOnly: true, usShippingOnly: true }),
     ]);
 
-    const taste = user ? await getTasteProfile(user.id) : null;
+    const [taste, swipes] = await Promise.all([
+      user ? getTasteProfile(user.id) : Promise.resolve(null),
+      user ? listUserSwipes(user.id) : Promise.resolve([]),
+    ]);
 
     // HARD maxPrice constraint: strictly honor prompt's explicit maxPrice (e.g. under $50 -> 5000 cents)
     const promptBudget = rawFilters.maxPriceCents;
@@ -159,16 +169,78 @@ export async function POST(request: Request) {
       return true;
     };
 
-    // Prioritize whole-internet Channel3 semantic matches FIRST (preserving Channel3 relevance order),
-    // then backfill with matching catalog items only if needed.
+    // Prioritize whole-internet Channel3 semantic matches FIRST, then catalog backfill
     const liveMatches = channel3Products.filter(passesMissionHardFilters);
     const seenIds = new Set(liveMatches.map((p) => p.id));
     const catalogBackfill = catalog.products.filter(
       (p) => !seenIds.has(p.id) && passesMissionHardFilters(p)
     );
-
     const combined = [...liveMatches, ...catalogBackfill];
-    const diversified = enforceBatchDiversity(combined, 15);
+
+    // -------------------------------------------------------------------------
+    // AGENT MEMORY: Layer the user's swipe history (passPenalties + likeBoosts +
+    // liked brands) on top of the whole-internet mission results.
+    // -------------------------------------------------------------------------
+    const allProductsById = new Map<string, Product>();
+    for (const p of catalog.products) allProductsById.set(p.id, p);
+    for (const p of channel3Products) allProductsById.set(p.id, p);
+
+    const passPenalties = buildPassPenalties(swipes, allProductsById);
+    const likeBoosts = buildLikeBoosts(swipes, allProductsById);
+
+    const likedBrandCounts = new Map<string, number>();
+    for (const s of swipes) {
+      if (s.decision !== "like") continue;
+      const prod = allProductsById.get(s.productId);
+      if (!prod) continue;
+      const b = prod.brand.trim().toLowerCase();
+      if (b) likedBrandCounts.set(b, (likedBrandCounts.get(b) ?? 0) + 1);
+    }
+
+    const memoryScored = combined.map((product, idx) => {
+      // Base semantic relevance score from whole-internet Channel3 order
+      const baseRelevance = Math.max(0, (combined.length - idx) * 2);
+      const color = product.color.trim().toLowerCase();
+      const brand = product.brand.trim().toLowerCase();
+      const tags = distinctProductTags(product);
+
+      // Apply attribute pass penalties (color -50, style -40, fit -35, priceBracket -50)
+      // Note: Do not apply categoryPenalty against the explicitly requested mission category
+      const colorPenalty = color ? (passPenalties.color[color] ?? 0) : 0;
+      const stylePenalty = tags.reduce((acc, t) => acc + (passPenalties.style[t] ?? 0), 0);
+      const fitPenalty = tags.reduce((acc, t) => acc + (passPenalties.fit[t] ?? 0), 0);
+      const pricePenalty = passPenalties.priceBracket[priceBracketKey(product.priceCents)] ?? 0;
+
+      // Apply positive like boosts (color, style/silhouette, and previously liked brands)
+      const colorBoost = color ? Math.min(100, likeBoosts.color[color] ?? 0) : 0;
+      const styleBoost = Math.min(
+        100,
+        tags.reduce((acc, t) => acc + (likeBoosts.style[t] ?? 0), 0)
+      );
+      const likedBrandCount = likedBrandCounts.get(brand) ?? 0;
+      const brandBoost = Math.min(90, likedBrandCount * 30);
+
+      const memoryScore =
+        baseRelevance +
+        colorPenalty +
+        stylePenalty +
+        fitPenalty +
+        pricePenalty +
+        colorBoost +
+        styleBoost +
+        brandBoost;
+
+      return { product, memoryScore, idx };
+    });
+
+    memoryScored.sort((a, b) =>
+      b.memoryScore !== a.memoryScore ? b.memoryScore - a.memoryScore : a.idx - b.idx
+    );
+
+    const diversified = enforceBatchDiversity(
+      memoryScored.map((m) => m.product),
+      15
+    );
 
     const filters = {
       ...(parsed.data.broadenColors
