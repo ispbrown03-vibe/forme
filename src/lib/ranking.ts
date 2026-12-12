@@ -139,6 +139,113 @@ export interface PassPenaltyMaps {
   fit: Record<string, number>;
 }
 
+export interface LikeBoostMaps {
+  color: Record<string, number>;
+  category: Record<string, number>;
+  style: Record<string, number>;
+}
+
+/**
+ * Vibe Decay: linearly decays initial image/board tag weight from 1.0 (0 swipes)
+ * down to 0.0 at 30+ swipes so real swipe data completely overrides initial image tags.
+ */
+export function computeVibeDecay(swipeCount: number): number {
+  return Math.max(0, Number((1 - swipeCount / 30).toFixed(4)));
+}
+
+/**
+ * Aggressive Positive Reinforcement:
+ * When a user LIKES an item, boost its core attributes (category, color, style/silhouette)
+ * by +100 so similar attributes rise aggressively in subsequent batches.
+ */
+export function buildLikeBoosts(
+  swipes: SwipeDecision[],
+  productsById: Map<string, Product>
+): LikeBoostMaps {
+  const boosts: LikeBoostMaps = {
+    color: {},
+    category: {},
+    style: {},
+  };
+
+  for (const swipe of swipes) {
+    if (swipe.decision !== "like") continue;
+    const product = productsById.get(swipe.productId);
+    if (!product) continue;
+
+    const color = product.color.trim().toLowerCase();
+    const specCat = specificCategoryKey(product);
+    const tags = distinctProductTags(product);
+
+    if (color && color !== "neutral") {
+      boosts.color[color] = (boosts.color[color] ?? 0) + 100;
+    }
+    if (specCat) {
+      boosts.category[specCat] = (boosts.category[specCat] ?? 0) + 100;
+    }
+    for (const t of tags) {
+      if (STYLE_ATTRIBUTE_TOKENS.has(t)) {
+        boosts.style[t] = (boosts.style[t] ?? 0) + 100;
+      }
+    }
+  }
+
+  return boosts;
+}
+
+const COLD_START_AESTHETICS = [
+  "minimalist",
+  "tailored",
+  "casual",
+  "romantic",
+  "streetwear",
+  "classic",
+  "preppy",
+  "boho",
+  "edgy",
+];
+
+function primaryAestheticOf(p: Product): string {
+  const tags = new Set(distinctProductTags(p));
+  for (const aes of COLD_START_AESTHETICS) {
+    if (tags.has(aes)) return aes;
+  }
+  return p.category.trim().toLowerCase() || "other";
+}
+
+/**
+ * Cold Start Diversity: when a user has no Pinterest/photo upload (no vibe tags),
+ * mix distinct aesthetics across the deck so they aren't shown a single monotonous style.
+ */
+export function diversifyColdStartAesthetics<T extends Product>(items: T[]): T[] {
+  const pool = [...items];
+  const out: T[] = [];
+  const usedAesthetics = new Map<string, number>();
+
+  while (pool.length > 0) {
+    const prevAes = out.length > 0 ? primaryAestheticOf(out[out.length - 1]) : null;
+    // Prefer an aesthetic not yet used (or least used) and different from the previous card
+    let bestIdx = 0;
+    let bestCount = Infinity;
+    for (let i = 0; i < pool.length; i += 1) {
+      const aes = primaryAestheticOf(pool[i]);
+      const cnt = usedAesthetics.get(aes) ?? 0;
+      const effectiveCnt = aes === prevAes ? cnt + 10 : cnt;
+      if (effectiveCnt < bestCount) {
+        bestCount = effectiveCnt;
+        bestIdx = i;
+        if (effectiveCnt === 0) break;
+      }
+    }
+    const picked = pool.splice(bestIdx, 1)[0];
+    const aes = primaryAestheticOf(picked);
+    usedAesthetics.set(aes, (usedAesthetics.get(aes) ?? 0) + 1);
+    out.push(picked);
+  }
+
+  return out;
+}
+
 const FIT_SILHOUETTE_TOKENS = new Set([
   "oversized",
   "relaxed",
@@ -375,10 +482,10 @@ export function interleaveBrands<T extends { brand: string }>(items: T[]): T[] {
 }
 
 /**
- * Deterministic tag affinity table:
- * - Initialize each tag from boardTags/preferences at 0..+2
+ * Deterministic tag affinity table with Vibe Decay:
+ * - Initialize each tag from boardTags/preferences at 0..+2 scaled by vibeDecay (1.0 -> 0.0 at 30 swipes)
  * - Add +2 for each liked item containing that tag
- * - Do NOT penalize brand on pass (handled exclusively by dislike_brand in buildPassPenalties)
+ * - Do NOT penalize brand on pass
  * - Clamp combined affinity to [-5, +5]
  */
 export function buildTagAffinities(
@@ -387,12 +494,17 @@ export function buildTagAffinities(
   productsById: Map<string, Product>
 ): Record<string, number> {
   const raw: Record<string, number> = {};
+  const vibeDecay = computeVibeDecay(swipes.length);
 
   for (const [tag, weight] of Object.entries(boardTags || {})) {
     const key = tag.trim().toLowerCase();
     if (!key) continue;
     const boundedBoard = Math.max(0, Math.min(2, Number(weight) || 0));
-    raw[key] = boundedBoard;
+    // Brand preferences remain active; visual vibe/image tags decay to 0 after 30 swipes
+    const scaled = key.startsWith("brand:") ? boundedBoard : boundedBoard * vibeDecay;
+    if (scaled > 0) {
+      raw[key] = scaled;
+    }
   }
 
   for (const swipe of swipes) {
@@ -692,9 +804,13 @@ export function rankUnseenProducts(params: {
   });
 
   const seenIds = new Set(swipes.map((s) => s.productId));
+  const vibeDecay = computeVibeDecay(swipes.length);
   const affinities = buildTagAffinities(boardTags, swipes, productsById);
   const passPenalties = buildPassPenalties(swipes, productsById);
-  const { exact: exactStyles, expanded: expandedStyles } = expandStyleTokens(preferredStyles);
+  const likeBoosts = buildLikeBoosts(swipes, productsById);
+  const { exact: exactStyles, expanded: expandedStyles } = expandStyleTokens(
+    vibeDecay > 0 ? preferredStyles : []
+  );
 
   // Track any tags the user has explicitly liked via swipes so swipe overrides still work
   const likedSwipeTags = new Set<string>();
@@ -783,16 +899,16 @@ export function rankUnseenProducts(params: {
     const matchedCoreSum = coreTags.reduce((acc, t) => acc + (affinities[t] ?? 0), 0);
     const baseMean = coreTags.length > 0 ? matchedCoreSum / coreTags.length : 0;
 
-    // Explicit style bonus so style choices decisively differentiate decks
+    // Explicit style bonus scaled by Vibe Decay (decays to 0 after 30 swipes)
     let styleBonus = 0;
-    if (exactStyles.size > 0) {
+    if (exactStyles.size > 0 && vibeDecay > 0) {
       let exactHits = 0;
       let synHits = 0;
       for (const t of tags) {
         if (exactStyles.has(t)) exactHits += 1;
         else if (expandedStyles.has(t)) synHits += 1;
       }
-      styleBonus = Math.min(1.5, exactHits * 0.75 + synHits * 0.25);
+      styleBonus = Math.min(1.5, exactHits * 0.75 + synHits * 0.25) * vibeDecay;
     }
 
     // Seasonal ranking signal + heavy Winter penalty for non-winter dresses, shorts, and sandals
@@ -830,7 +946,7 @@ export function rankUnseenProducts(params: {
     const brandAff = affinities[`brand:${product.brand.trim().toLowerCase()}`] ?? 0;
     const modestBrandBoost = Math.max(-0.35, Math.min(0.35, brandAff * 0.15));
 
-    // Nuanced attribute-level pass penalties (Agentic Stylist: NO brand muting)
+    // Nuanced attribute-level pass penalties + aggressive +100 positive reinforcement on LIKES
     const prodColor = product.color.trim().toLowerCase();
     const prodCategory = product.category.trim().toLowerCase();
     const specCat = specificCategoryKey(product);
@@ -842,11 +958,16 @@ export function rankUnseenProducts(params: {
     const fitPenalty = tags.reduce((acc, t) => acc + (passPenalties.fit[t] ?? 0), 0);
     const nuancedPenalty = colorPenalty + categoryPenalty + stylePenalty + fitPenalty;
 
+    const colorLikeBoost = prodColor ? (likeBoosts.color[prodColor] ?? 0) : 0;
+    const catLikeBoost = specCat ? (likeBoosts.category[specCat] ?? 0) : 0;
+    const styleLikeBoost = tags.reduce((acc, t) => acc + (likeBoosts.style[t] ?? 0), 0);
+    const aggressiveLikeBoost = colorLikeBoost + catLikeBoost + styleLikeBoost;
+
     const comboAff = prodColor && prodCategory ? (affinities[`combo:${prodColor}::${prodCategory}`] ?? 0) : 0;
     const catAff = prodCategory ? (affinities[`cat:${prodCategory}`] ?? 0) : 0;
     const blazerAff = /\bblazer\b/i.test(product.name) ? (affinities["blazer"] ?? 0) : 0;
     const swipeFeedbackDelta =
-      comboAff * 0.5 + catAff * 0.3 + blazerAff * 0.35 + nuancedPenalty;
+      comboAff * 0.5 + catAff * 0.3 + blazerAff * 0.35 + aggressiveLikeBoost + nuancedPenalty;
 
     // Verified 7-day delivery boost ONLY when retailer provides a verified arrival estimate <= 7 days
     const deliveryBoost =
@@ -944,10 +1065,16 @@ export function rankUnseenProducts(params: {
     return out;
   };
 
-  const ordered = [
+  const isColdStart =
+    preferredStyles.length === 0 &&
+    swipes.length < 5 &&
+    Object.keys(boardTags || {}).filter((k) => !k.startsWith("brand:")).length === 0;
+
+  const baseOrdered = [
     ...orderPool(clothingPool),
     ...orderPool(accessoryPool),
   ];
+  const ordered = isColdStart ? diversifyColdStartAesthetics(baseOrdered) : baseOrdered;
   const batchCap = typeof limit === "number" && limit > 0 ? limit : ordered.length;
   return enforceBatchDiversity(ordered, batchCap);
 }

@@ -8,7 +8,12 @@ import {
 } from "./live-discovery";
 import { isAllowedDefaultApparel } from "./products/apparel-filter";
 import { isImageDisplayable } from "./products/image-permission";
-import { enforceBatchDiversity, rankUnseenProducts } from "./ranking";
+import {
+  computeVibeDecay,
+  diversifyColdStartAesthetics,
+  enforceBatchDiversity,
+  rankUnseenProducts,
+} from "./ranking";
 import { resolveRetailerSizeMatch } from "./size-charts";
 import { createDefaultSourceRegistry, normalizedToProduct } from "./sources";
 import {
@@ -342,14 +347,20 @@ export async function buildDiscoverDeck(params: {
   );
 
   // -------------------------------------------------------------------------
-  // 3-TIER FALLBACK MATCHING SYSTEM (Requirement B)
-  // Always fills up to FINITE_DECK_SIZE (10) unique, unseen, in-budget cards:
-  //   Tier 1: Exact Match (Selected Brand + Size + Budget)
-  //   Tier 2: Vibe Match  (Gemini style/color tags + Size + Budget, any brand)
-  //   Tier 3: Broad Match (Size + Budget only, ranked by taste & swipe feedback)
+  // 3-TIER FALLBACK + EXPLORATION & SERENDIPITY SYSTEM:
+  //   - Vibe Decay: after 30 swipes, initial image tags decay to 0 (swipe data rules 100%)
+  //   - Cold Start Diversity: if user skipped photo upload, mix contrasting aesthetics
+  //   - 15% Wildcard Exploration: every 10th card (and slot 5 on odd pages) ignores vibe tags
   // -------------------------------------------------------------------------
+  const vibeDecay = computeVibeDecay(swipes.length);
+  const isColdStart =
+    (taste.boardStatus !== "analyzed" || boardStyles.length === 0) &&
+    swipes.length < 5;
+  const wildcardSlots = page % 2 === 1 ? 2 : 1; // 1 on even pages, 2 on odd pages = 15% average; always includes 10th card
+  const coreLimit = Math.max(1, FINITE_DECK_SIZE - wildcardSlots);
+
   const chosenIds = new Set<string>(excludeSet);
-  const deck: Product[] = [];
+  const coreDeck: Product[] = [];
 
   // Tier 1: Brand + Size + Budget
   let tier1Count = 0;
@@ -368,20 +379,20 @@ export async function buildDiscoverDeck(params: {
       preferFastDelivery: Boolean(taste.preferFastDelivery),
       activeSeason,
       excludeIds: chosenIds,
-      limit: FINITE_DECK_SIZE,
+      limit: coreLimit,
     });
     for (const item of tier1) {
-      if (deck.length >= FINITE_DECK_SIZE) break;
+      if (coreDeck.length >= coreLimit) break;
       chosenIds.add(item.id);
-      deck.push(item);
+      coreDeck.push(item);
       tier1Count += 1;
     }
   }
 
   // Tier 2: Vibe Match (Gemini style tags + Size + Budget, expanded to other brands)
-  // Safely skipped when user skipped Step 1 photo upload (boardStyles is empty)
+  // Skipped when user skipped photo upload OR after 30 swipes (vibeDecay === 0)
   let tier2Count = 0;
-  if (deck.length < FINITE_DECK_SIZE && boardStyles.length > 0) {
+  if (coreDeck.length < coreLimit && boardStyles.length > 0 && vibeDecay > 0) {
     const tier2 = rankUnseenProducts({
       products: afterSizeFilter,
       swipes,
@@ -396,21 +407,24 @@ export async function buildDiscoverDeck(params: {
       preferFastDelivery: Boolean(taste.preferFastDelivery),
       activeSeason,
       excludeIds: chosenIds,
-      limit: FINITE_DECK_SIZE - deck.length,
+      limit: coreLimit - coreDeck.length,
     });
     for (const item of tier2) {
-      if (deck.length >= FINITE_DECK_SIZE) break;
+      if (coreDeck.length >= coreLimit) break;
       chosenIds.add(item.id);
-      deck.push(item);
+      coreDeck.push(item);
       tier2Count += 1;
     }
   }
 
-  // Tier 3: Size + Budget Only (never stops at 3 items or leaves slots empty)
+  // Tier 3: Size + Budget Only (never stops short; cold-start mixes aesthetics)
   let tier3Count = 0;
-  if (deck.length < FINITE_DECK_SIZE) {
+  if (coreDeck.length < coreLimit) {
+    const tier3Pool = isColdStart
+      ? diversifyColdStartAesthetics(afterSizeFilter)
+      : afterSizeFilter;
     const tier3 = rankUnseenProducts({
-      products: afterSizeFilter,
+      products: tier3Pool,
       swipes,
       boardTags: taste.boardTags,
       includeDresses: true,
@@ -423,23 +437,72 @@ export async function buildDiscoverDeck(params: {
       preferFastDelivery: Boolean(taste.preferFastDelivery),
       activeSeason,
       excludeIds: chosenIds,
-      limit: FINITE_DECK_SIZE - deck.length,
+      limit: coreLimit - coreDeck.length,
     });
     for (const item of tier3) {
-      if (deck.length >= FINITE_DECK_SIZE) break;
+      if (coreDeck.length >= coreLimit) break;
       chosenIds.add(item.id);
-      deck.push(item);
+      coreDeck.push(item);
       tier3Count += 1;
     }
   }
 
-  // Enforce Anti-Variation Diversity across the combined 3-tier batch:
-  // max 2 items per brand AND max 2 items per specific category in any batch of 10
-  const diversifiedDeck = enforceBatchDiversity(deck, FINITE_DECK_SIZE);
+  // Enforce Anti-Variation Diversity on the core slots (max 2 per brand, max 2 per category)
+  const diversifiedCore = enforceBatchDiversity(
+    isColdStart ? diversifyColdStartAesthetics(coreDeck) : coreDeck,
+    coreLimit
+  );
+
+  // 15% Wildcard Exploration: select wildcard(s) ignoring initial vibe/board tags
+  // Always placed at the 10th card slot (index 9), plus slot 5 (index 4) on odd pages
+  const vibeTagSet = new Set(
+    [...boardStyles, ...(taste.boardSummary?.silhouette ?? [])].map((t) =>
+      t.trim().toLowerCase()
+    )
+  );
+  const wildcardCandidates = rankUnseenProducts({
+    products: afterSizeFilter,
+    swipes,
+    boardTags: {}, // Strictly ignore initial vibe/board tags
+    includeDresses: true,
+    minBudgetCents,
+    maxBudgetCents,
+    requiredSizes: effectiveClothingSizes,
+    shoeSize: taste.shoeSize || undefined,
+    preferredStyles: [], // Ignore vibe tags
+    preferredColors: [],
+    preferFastDelivery: Boolean(taste.preferFastDelivery),
+    activeSeason,
+    excludeIds: chosenIds,
+  }).sort((a, b) => {
+    // Prefer items outside the user's initial vibe tags for genuine serendipity
+    const aOutside = a.tags.some((t) => vibeTagSet.has(t.toLowerCase())) ? 0 : 1;
+    const bOutside = b.tags.some((t) => vibeTagSet.has(t.toLowerCase())) ? 0 : 1;
+    if (bOutside !== aOutside) return bOutside - aOutside;
+    return b.score - a.score;
+  });
+
+  const wildcards: Product[] = [];
+  for (const cand of wildcardCandidates) {
+    if (wildcards.length >= wildcardSlots) break;
+    if (chosenIds.has(cand.id)) continue;
+    chosenIds.add(cand.id);
+    wildcards.push(cand);
+  }
+
+  // Assemble final 10-card deck: inject wildcard at slot 5 (odd pages) and ALWAYS at slot 10 (index 9)
+  const diversifiedDeck: Product[] = [...diversifiedCore];
+  if (wildcards.length >= 2 && diversifiedDeck.length >= 4) {
+    diversifiedDeck.splice(4, 0, wildcards[0]);
+    diversifiedDeck.push(wildcards[1]);
+  } else if (wildcards.length >= 1) {
+    diversifiedDeck.push(wildcards[0]);
+  }
 
   console.info(
     `[discover-tiers] user=${userId} page=${page} tier1Brand=${tier1Count} tier2Vibe=${tier2Count} ` +
-      `tier3SizeBudget=${tier3Count} finalDeck=${diversifiedDeck.length} nextPageToken=${Boolean(nextPageToken)}`
+      `tier3SizeBudget=${tier3Count} wildcards=${wildcards.length} vibeDecay=${vibeDecay} ` +
+      `coldStart=${isColdStart} finalDeck=${diversifiedDeck.length} nextPageToken=${Boolean(nextPageToken)}`
   );
 
   const hasMore =

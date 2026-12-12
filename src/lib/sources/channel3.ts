@@ -229,14 +229,31 @@ function buildSearchQuery(params: SearchParams): string {
       offset % (allowedCategories.length > 0 ? allowedCategories.length : CATEGORY_ROTATION.length)
     ];
 
-  // Combine Gemini-extracted style tags with user's selected brands (Agentic Stylist)
-  const styleTokens = (
+  // Vibe Decay: after 30 swipes, real swipe likes override initial Gemini image tags.
+  // Cold Start Diversity: if no image tags and no likes yet, rotate contrasting aesthetics.
+  const swipeCount = params.swipes?.length ?? 0;
+  const COLD_START_AESTHETIC_ROTATION = [
+    "minimalist",
+    "romantic",
+    "streetwear",
+    "classic",
+    "boho",
+    "tailored",
+  ];
+  const initialStyleTokens =
     params.styleTags?.length
       ? params.styleTags
       : params.taste?.boardSummary?.style?.length
         ? params.taste.boardSummary.style
-        : likedStyles
-  ).slice(0, 2);
+        : [];
+  const styleTokens =
+    swipeCount >= 30 && likedStyles.length > 0
+      ? likedStyles.slice(0, 2)
+      : initialStyleTokens.length > 0
+        ? initialStyleTokens.slice(0, 2)
+        : likedStyles.length > 0
+          ? likedStyles.slice(0, 2)
+          : [COLD_START_AESTHETIC_ROTATION[offset % COLD_START_AESTHETIC_ROTATION.length]];
 
   const brands = params.taste?.favoredBrands || [];
   const parts: string[] = ["women"];
