@@ -82,8 +82,12 @@ async function callGeminiJson(
     }
 
     lastStatus = res.status;
+    const errBody = await res.text().catch(() => "");
+    console.error(
+      `[ai/gemini] model=${model} status=${res.status} body=${errBody.slice(0, 500)}`
+    );
     if (res.status !== 503 && res.status !== 429 && res.status !== 404) {
-      throw new Error(`GEMINI_HTTP_${res.status}`);
+      throw new Error(`GEMINI_HTTP_${res.status}: ${errBody.slice(0, 200)}`);
     }
   }
 

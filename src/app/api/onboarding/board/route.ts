@@ -9,6 +9,8 @@ import {
   updateUserName,
 } from "@/lib/store";
 
+export const maxDuration = 60;
+
 const ALLOWED_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_FILES = 5;
 const MAX_BYTES = 5 * 1024 * 1024; // 5 MB
@@ -379,7 +381,15 @@ export async function POST(request: Request) {
         });
       }
 
+      const totalBytes = buffers.reduce((sum, b) => sum + b.buffer.length, 0);
+      console.info(
+        `[onboarding/board] Analyzing ${buffers.length} image(s), totalBytes=${totalBytes}, userId=${user.id}`
+      );
+
       const analyzed = await analyzeBoardImages(buffers);
+      console.info(
+        `[onboarding/board] Analysis succeeded via provider=${analyzed.provider}, tags=${Object.keys(analyzed.boardTags).length}`
+      );
       const saved = await saveTasteProfile({
         ...existing,
         userId: user.id,
@@ -398,6 +408,13 @@ export async function POST(request: Request) {
       });
     } catch (err) {
       const code = err instanceof Error ? err.message : "VISION_ERROR";
+      console.error("[onboarding/board] Photo analysis failed:", {
+        userId: user.id,
+        imageCount: buffers.length,
+        totalBytes: buffers.reduce((sum, b) => sum + b.buffer.length, 0),
+        error: code,
+        stack: err instanceof Error ? err.stack : undefined,
+      });
       if (code === "VISION_MODEL_UNCONFIGURED") {
         return NextResponse.json(
           {

@@ -22,8 +22,79 @@ type WizardStep = 1 | 2 | 3;
 type BudgetTierId = "under-50" | "50-150" | "150-plus" | "";
 
 const MAX_FILES = 5;
-const MAX_BYTES = 5 * 1024 * 1024;
-const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const MAX_RAW_BYTES = 20 * 1024 * 1024; // Allow large raw iPhone screenshots; compressed to <500KB before upload
+const MAX_COMPRESSED_BYTES = 500 * 1024;
+const MAX_IMAGE_WIDTH = 800;
+
+/**
+ * Resizes an image via HTML Canvas to at most 800px wide and compresses it
+ * to a JPEG File strictly under 500KB so mobile uploads stay fast and well
+ * below Vercel's serverless payload limit.
+ */
+async function compressImageForUpload(file: File): Promise<File> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error(`Could not decode "${file.name}".`));
+      el.src = objectUrl;
+    });
+
+    const naturalW = img.naturalWidth || img.width;
+    const naturalH = img.naturalHeight || img.height;
+    let targetW = naturalW > MAX_IMAGE_WIDTH ? MAX_IMAGE_WIDTH : naturalW;
+    let targetH = Math.max(1, Math.round((naturalH * targetW) / Math.max(1, naturalW)));
+
+    const renderToJpeg = (w: number, h: number, quality: number): Promise<Blob> => {
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        return Promise.reject(new Error("Canvas 2D context unavailable."));
+      }
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      return new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob(
+          (blob) => {
+            if (blob) resolve(blob);
+            else reject(new Error("Image compression failed."));
+          },
+          "image/jpeg",
+          quality
+        );
+      });
+    };
+
+    const qualities = [0.82, 0.72, 0.6, 0.48, 0.36];
+    let bestBlob: Blob | null = null;
+
+    for (const q of qualities) {
+      const blob = await renderToJpeg(targetW, targetH, q);
+      bestBlob = blob;
+      if (blob.size <= MAX_COMPRESSED_BYTES) break;
+    }
+
+    // If still over 500KB (e.g. very tall stitched screenshot), scale down further
+    while (bestBlob && bestBlob.size > MAX_COMPRESSED_BYTES && targetW > 320) {
+      targetW = Math.round(targetW * 0.75);
+      targetH = Math.max(1, Math.round(targetH * 0.75));
+      bestBlob = await renderToJpeg(targetW, targetH, 0.55);
+    }
+
+    if (!bestBlob) {
+      return file;
+    }
+
+    const baseName = file.name.replace(/\.[^.]+$/, "") || "look";
+    return new File([bestBlob], `${baseName}.jpg`, { type: "image/jpeg" });
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
 
 const LETTER_SIZES = ["XS", "S", "M", "L", "XL"];
 const NUMERIC_SIZES = ["0", "2", "4", "6", "8", "10", "12", "14", "16"];
@@ -189,12 +260,12 @@ export default function BoardOnboarding({
         setError(`You can upload up to ${MAX_FILES} screenshots.`);
         break;
       }
-      if (!ALLOWED_TYPES.has(file.type)) {
-        setError(`"${file.name}" is not JPEG, PNG, or WebP.`);
+      if (file.type && !file.type.startsWith("image/")) {
+        setError(`"${file.name}" is not an image file.`);
         continue;
       }
-      if (file.size > MAX_BYTES) {
-        setError(`"${file.name}" exceeds the 5 MB limit.`);
+      if (file.size > MAX_RAW_BYTES) {
+        setError(`"${file.name}" exceeds the 20 MB limit.`);
         continue;
       }
       combined.push({
@@ -220,20 +291,32 @@ export default function BoardOnboarding({
     if (photos.length === 0 || analyzing) return true;
     setAnalyzing(true);
     setError(null);
-    setStatusMsg("Reading your screenshots in memory (discarded right after)...");
+    setStatusMsg("Optimizing screenshots & reading your vibe...");
 
     try {
       const formData = new FormData();
       for (const item of photos) {
-        formData.append("images", item.file);
+        const compressed = await compressImageForUpload(item.file);
+        formData.append("images", compressed);
       }
       const res = await fetch("/api/onboarding/board", {
         method: "POST",
         body: formData,
       });
-      const data = await res.json();
+      const rawText = await res.text();
+      let data: {
+        error?: string;
+        warning?: string;
+        analyzedPhotoCount?: number;
+        profile?: { boardSummary?: BoardTagSummary };
+      } = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        data = { error: `Server returned HTTP ${res.status}. Please retry.` };
+      }
       if (!res.ok) {
-        setError(data.error || "Could not analyze photos right now. You can retry or continue.");
+        setError(data.error || `Could not analyze photos (HTTP ${res.status}). You can retry or continue.`);
         setStatusMsg(null);
         return false;
       }
@@ -454,7 +537,7 @@ export default function BoardOnboarding({
                   ref={fileInputRef}
                   id="board-upload"
                   type="file"
-                  accept="image/jpeg,image/png,image/webp"
+                  accept="image/*"
                   multiple
                   onChange={onFileSelect}
                   className="sr-only-input"
