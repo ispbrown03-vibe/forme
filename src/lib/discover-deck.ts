@@ -6,13 +6,18 @@ import {
   isVerificationFresh,
   verifyExistingProductsLive,
 } from "./live-discovery";
-import { isAllowedDefaultApparel } from "./products/apparel-filter";
+import {
+  isAllowedDefaultApparel,
+  isBlockedBySeasonHardFilter,
+} from "./products/apparel-filter";
 import { isImageDisplayable } from "./products/image-permission";
 import {
   computeVibeDecay,
   diversifyColdStartAesthetics,
   enforceBatchDiversity,
+  extractBlockedCategories,
   rankUnseenProducts,
+  specificCategoryKey,
 } from "./ranking";
 import { resolveRetailerSizeMatch } from "./size-charts";
 import { createDefaultSourceRegistry, normalizedToProduct } from "./sources";
@@ -108,6 +113,7 @@ function buildEmptyReason(params: {
 export async function buildDiscoverDeck(params: {
   userId: string;
   excludeIds?: string[];
+  blockedCategories?: string[];
   batchOffset?: number;
   page?: number;
   pageToken?: string | null;
@@ -118,6 +124,7 @@ export async function buildDiscoverDeck(params: {
   const {
     userId,
     excludeIds = [],
+    blockedCategories = [],
     batchOffset = 0,
     page: rawPage,
     pageToken = null,
@@ -309,7 +316,17 @@ export async function buildDiscoverDeck(params: {
     }
   }
 
-  // Detailed candidate pool funnel logging (Requirement E + apparel-only exclusion)
+  // Compute hard blockedCategories from session + any "wrong_category" pass swipes
+  const allProductsById = new Map(workingProducts.map((p) => [p.id, p]));
+  const blockedCatSet = extractBlockedCategories(
+    swipes,
+    allProductsById,
+    blockedCategories
+  );
+  const blockedCatList = Array.from(blockedCatSet);
+
+  // Detailed candidate pool funnel logging + STRICT HARD FILTERS BEFORE RANKING:
+  // (Apparel-Only, Licensed Image, Budget, Size, Winter Hard Filter, Blocked Categories)
   const beforeFiltering = initialProducts.filter(
     (p) => p.active && p.shipsToUs && !swipedIds.has(p.id) && !excludeSet.has(p.id)
   );
@@ -324,22 +341,33 @@ export async function buildDiscoverDeck(params: {
     afterDisplayableFilter.length > 0 ? afterDisplayableFilter : afterApparelFilter;
   const afterBudgetFilter = displayablePool.filter(passesBudget);
   const afterSizeFilter = afterBudgetFilter.filter(passesSize);
+  const afterHardSeasonAndBlockFilter = afterSizeFilter.filter((p) => {
+    if (isBlockedBySeasonHardFilter(p, activeSeason)) return false;
+    if (blockedCatSet.size > 0) {
+      const specCat = specificCategoryKey(p);
+      const baseCat = p.category.trim().toLowerCase();
+      if (blockedCatSet.has(specCat) || blockedCatSet.has(baseCat)) return false;
+    }
+    return true;
+  });
   const afterBrandFilter =
     favoredBrandSet.size > 0
-      ? afterSizeFilter.filter(matchesFavoredBrand)
-      : afterSizeFilter;
+      ? afterHardSeasonAndBlockFilter.filter(matchesFavoredBrand)
+      : afterHardSeasonAndBlockFilter;
 
   console.info(
     `[discover-funnel] user=${userId} page=${page} hasToken=${Boolean(pageToken)} ` +
       `beforeFiltering=${beforeFiltering.length} mergedUnseen=${allUnseenMerged.length} ` +
       `afterApparelOnly=${afterApparelFilter.length} afterDisplayableImage=${afterDisplayableFilter.length} ` +
-      `afterBudget=${afterBudgetFilter.length} afterSize=${afterSizeFilter.length} afterBrand=${afterBrandFilter.length} ` +
+      `afterBudget=${afterBudgetFilter.length} afterSize=${afterSizeFilter.length} ` +
+      `afterSeasonAndBlock=${afterHardSeasonAndBlockFilter.length} afterBrand=${afterBrandFilter.length} ` +
+      `season=${activeSeason} blockedCats=[${blockedCatList.join(",")}] ` +
       `brands=[${Array.from(favoredBrandSet).join(",")}] sizes=[${effectiveClothingSizes.join(",")}] ` +
       `budget=${minBudgetCents ?? 0}..${maxBudgetCents ?? "inf"} sourcesOk=[${sourcesQueried.join(",")}]`
   );
 
   const poolCoverage = poolCoverageReport(
-    afterSizeFilter.map((p) => ({
+    afterHardSeasonAndBlockFilter.map((p) => ({
       retailer: p.retailer,
       size: effectiveClothingSizes.join(",") || null,
       priceCents: p.priceCents,
@@ -362,7 +390,7 @@ export async function buildDiscoverDeck(params: {
   const chosenIds = new Set<string>(excludeSet);
   const coreDeck: Product[] = [];
 
-  // Tier 1: Brand + Size + Budget
+  // Tier 1: Brand + Size + Budget (strictly respects hard Winter & blockedCategories filters)
   let tier1Count = 0;
   if (favoredBrandSet.size > 0 && afterBrandFilter.length > 0) {
     const tier1 = rankUnseenProducts({
@@ -378,6 +406,7 @@ export async function buildDiscoverDeck(params: {
       preferredColors: [],
       preferFastDelivery: Boolean(taste.preferFastDelivery),
       activeSeason,
+      blockedCategories: blockedCatList,
       excludeIds: chosenIds,
       limit: coreLimit,
     });
@@ -394,7 +423,7 @@ export async function buildDiscoverDeck(params: {
   let tier2Count = 0;
   if (coreDeck.length < coreLimit && boardStyles.length > 0 && vibeDecay > 0) {
     const tier2 = rankUnseenProducts({
-      products: afterSizeFilter,
+      products: afterHardSeasonAndBlockFilter,
       swipes,
       boardTags: taste.boardTags,
       includeDresses: true,
@@ -406,6 +435,7 @@ export async function buildDiscoverDeck(params: {
       preferredColors: [],
       preferFastDelivery: Boolean(taste.preferFastDelivery),
       activeSeason,
+      blockedCategories: blockedCatList,
       excludeIds: chosenIds,
       limit: coreLimit - coreDeck.length,
     });
@@ -417,12 +447,12 @@ export async function buildDiscoverDeck(params: {
     }
   }
 
-  // Tier 3: Size + Budget Only (never stops short; cold-start mixes aesthetics)
+  // Tier 3: Size + Budget + Season + Unblocked Categories (cold-start mixes aesthetics)
   let tier3Count = 0;
   if (coreDeck.length < coreLimit) {
     const tier3Pool = isColdStart
-      ? diversifyColdStartAesthetics(afterSizeFilter)
-      : afterSizeFilter;
+      ? diversifyColdStartAesthetics(afterHardSeasonAndBlockFilter)
+      : afterHardSeasonAndBlockFilter;
     const tier3 = rankUnseenProducts({
       products: tier3Pool,
       swipes,
@@ -436,6 +466,7 @@ export async function buildDiscoverDeck(params: {
       preferredColors: [],
       preferFastDelivery: Boolean(taste.preferFastDelivery),
       activeSeason,
+      blockedCategories: blockedCatList,
       excludeIds: chosenIds,
       limit: coreLimit - coreDeck.length,
     });
@@ -447,23 +478,22 @@ export async function buildDiscoverDeck(params: {
     }
   }
 
-  // Enforce Anti-Variation Diversity on the core slots (max 2 per brand, max 2 per category)
+  // Enforce strict round-robin brand rotation (max 2 per brand, max 2 per category)
   const diversifiedCore = enforceBatchDiversity(
     isColdStart ? diversifyColdStartAesthetics(coreDeck) : coreDeck,
     coreLimit
   );
 
-  // 15% Wildcard Exploration: select wildcard(s) ignoring initial vibe/board tags
-  // Always placed at the 10th card slot (index 9), plus slot 5 (index 4) on odd pages
+  // 15% Wildcard Exploration: ignores vibe tags ONLY, strictly obeys Size, Budget, Season & blockedCategories!
   const vibeTagSet = new Set(
     [...boardStyles, ...(taste.boardSummary?.silhouette ?? [])].map((t) =>
       t.trim().toLowerCase()
     )
   );
   const wildcardCandidates = rankUnseenProducts({
-    products: afterSizeFilter,
+    products: afterHardSeasonAndBlockFilter,
     swipes,
-    boardTags: {}, // Strictly ignore initial vibe/board tags
+    boardTags: {}, // Ignore initial vibe/board tags
     includeDresses: true,
     minBudgetCents,
     maxBudgetCents,
@@ -473,9 +503,9 @@ export async function buildDiscoverDeck(params: {
     preferredColors: [],
     preferFastDelivery: Boolean(taste.preferFastDelivery),
     activeSeason,
+    blockedCategories: blockedCatList,
     excludeIds: chosenIds,
   }).sort((a, b) => {
-    // Prefer items outside the user's initial vibe tags for genuine serendipity
     const aOutside = a.tags.some((t) => vibeTagSet.has(t.toLowerCase())) ? 0 : 1;
     const bOutside = b.tags.some((t) => vibeTagSet.has(t.toLowerCase())) ? 0 : 1;
     if (bOutside !== aOutside) return bOutside - aOutside;

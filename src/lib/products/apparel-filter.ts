@@ -38,6 +38,33 @@ export function isBlockedJunkItem(item: {
   return BLOCKED_JUNK_REGEX.test(haystack);
 }
 
+const WINTER_BLOCKED_CATEGORY_REGEX =
+  /\b(dress|dresses|sundress|short|shorts|skort|sandal|sandals)\b/i;
+
+const WINTER_EXCEPTION_TITLE_REGEX =
+  /\b(wool|knit|cashmere|heavy|winter)\b/i;
+
+/**
+ * Strict Seasonal Hard Filter:
+ * When season is "winter", completely removes dresses, shorts, and sandals
+ * UNLESS the title explicitly contains "wool", "knit", "cashmere", "heavy", or "winter".
+ */
+export function isBlockedBySeasonHardFilter(
+  item: { name?: string; title?: string; category?: string },
+  season?: "winter" | "spring" | "summer" | "fall" | ""
+): boolean {
+  if (season !== "winter") return false;
+  const title = (item.name || item.title || "").trim();
+  const cat = (item.category || "").trim().toLowerCase();
+  const isWarmWeather =
+    cat === "dresses" ||
+    cat === "shorts" ||
+    cat === "sandals" ||
+    WINTER_BLOCKED_CATEGORY_REGEX.test(`${cat} ${title}`);
+  if (!isWarmWeather) return false;
+  return !WINTER_EXCEPTION_TITLE_REGEX.test(title);
+}
+
 export function isAllowedDefaultApparel(item: {
   name?: string;
   title?: string;

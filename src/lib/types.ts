@@ -97,6 +97,8 @@ export interface AuthUser {
 
 export interface StylistFilters {
   rawQuery: string;
+  occasion?: string;
+  season?: SeasonOption;
   category?: string;
   color?: string;
   colors?: string[];

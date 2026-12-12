@@ -3,9 +3,12 @@ import { ALL_VALID_TAGS, TAG_VOCABULARY, normalizeTag } from "./fixtures";
 import type { BoardTagSummary, StylistFilters } from "./types";
 
 const StylistModelOutputSchema = z.object({
+  occasion: z.string().nullable().optional(),
+  season: z.string().nullable().optional(),
   category: z.string().nullable().optional(),
   color: z.string().nullable().optional(),
   colors: z.array(z.string()).optional(),
+  maxPrice: z.number().positive().nullable().optional(),
   maxPriceUsd: z.number().positive().nullable().optional(),
   minPriceUsd: z.number().nonnegative().nullable().optional(),
   currency: z.string().nullable().optional(),
@@ -409,12 +412,13 @@ export async function parseStylistQuery(rawQuery: string): Promise<StylistFilter
     };
   }
 
-  const prompt = `You are the personal AI stylist assistant for DRESSVO. Convert this fashion shopping request into structured catalog filters.
+  const prompt = `You are the personal AI shopping agent for DRESSVO. Convert this shopping mission prompt into structured JSON constraints.
 Request: "${trimmed}"
 Allowed categories: ${TAG_VOCABULARY.category.join(", ")}
-Example colors (preserve exact requested colors like "emerald" or "plum", and if the user asks for multiple colors like "emerald or plum", include ALL of them in the "colors" array): ${RECOGNIZED_COLORS.join(", ")}
+Allowed seasons: winter, spring, summer, fall (or null)
+Example colors: ${RECOGNIZED_COLORS.join(", ")}
 Allowed tags: ${Array.from(ALL_VALID_TAGS).join(", ")}
-Return ONLY valid JSON with keys: category (string|null), colors (string[]), maxPriceUsd (number|null), minPriceUsd (number|null), currency ("USD"), tags (string[]). Never drop a requested color or budget cap.`;
+Return ONLY valid JSON with keys: occasion (string|null, e.g. "wedding", "work", "date night"), category (string|null, use plural from allowed categories like "dresses", "pants", "jackets"), season ("winter"|"spring"|"summer"|"fall"|null), maxPrice (number|null in cents, e.g. 5000 for $50), maxPriceUsd (number|null in USD, e.g. 50 for $50), minPriceUsd (number|null), colors (string[]), currency ("USD"), tags (string[]). Never drop a requested category, season, occasion, or budget cap.`;
 
   try {
     let text: string | undefined;
@@ -443,11 +447,23 @@ Return ONLY valid JSON with keys: category (string|null), colors (string[]), max
     if (!text) throw new Error("STYLIST_EMPTY_RESPONSE");
     const parsed = StylistModelOutputSchema.parse(JSON.parse(text));
 
-    const validCategory = parsed.category
-      ? (TAG_VOCABULARY.category as readonly string[]).includes(normalizeTag(parsed.category))
-        ? normalizeTag(parsed.category)
-        : deterministic.category
-      : deterministic.category;
+    const normalizeCategoryFromModel = (rawCat: string | null | undefined): string | undefined => {
+      if (!rawCat) return deterministic.category;
+      const n = normalizeTag(rawCat);
+      if ((TAG_VOCABULARY.category as readonly string[]).includes(n)) return n;
+      if (n === "dress") return "dresses";
+      if (n === "pant" || n === "trouser" || n === "trousers") return "pants";
+      if (n === "top" || n === "shirt" || n === "blouse") return "tops";
+      if (n === "jacket" || n === "blazer" || n === "blazers") return "jackets";
+      if (n === "coat") return "coats";
+      if (n === "sweater" || n === "knit") return "knitwear";
+      if (n === "skirt") return "skirts";
+      if (n === "shoe") return "shoes";
+      if (n === "bag") return "bags";
+      return deterministic.category;
+    };
+
+    const validCategory = normalizeCategoryFromModel(parsed.category);
 
     // Merge model colors + deterministic color safety net so requested colors like "emerald" or "plum" are NEVER dropped
     const rawColors = [
@@ -465,12 +481,25 @@ Return ONLY valid JSON with keys: category (string|null), colors (string[]), max
       .filter((t) => ALL_VALID_TAGS.has(t) && t !== validCategory && !colorSet.has(t));
 
     const maxPriceCents =
-      typeof parsed.maxPriceUsd === "number"
+      typeof parsed.maxPriceUsd === "number" && parsed.maxPriceUsd > 0
         ? Math.round(parsed.maxPriceUsd * 100)
-        : deterministic.maxPriceCents;
+        : typeof parsed.maxPrice === "number" && parsed.maxPrice > 0
+          ? parsed.maxPrice > 500
+            ? Math.round(parsed.maxPrice)
+            : Math.round(parsed.maxPrice * 100)
+          : deterministic.maxPriceCents;
+
+    const rawSeason = (parsed.season || "").trim().toLowerCase();
+    const validSeason = (["winter", "spring", "summer", "fall"] as const).includes(
+      rawSeason as "winter" | "spring" | "summer" | "fall"
+    )
+      ? (rawSeason as "winter" | "spring" | "summer" | "fall")
+      : undefined;
 
     return {
       rawQuery: trimmed,
+      occasion: parsed.occasion?.trim() || undefined,
+      season: validSeason,
       category: validCategory,
       color: validColors[0],
       colors: validColors,

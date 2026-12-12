@@ -138,6 +138,7 @@ export default function DiscoveryApp({
   );
   const shownIdsRef = useRef<string[]>(initialDeck.map((p) => p.id));
   const swipedIdsRef = useRef<Set<string>>(new Set());
+  const blockedCategoriesRef = useRef<string[]>([]);
   const [batchOffset, setBatchOffset] = useState<number>(0);
   const [swipedInSession, setSwipedInSession] = useState<number>(0);
   const [pendingPassCard, setPendingPassCard] = useState<Product | null>(null);
@@ -848,10 +849,33 @@ export default function DiscoveryApp({
   const submitPassReasons = useCallback(() => {
     const reasons: PassReason[] =
       selectedPassReasons.length > 0 ? selectedPassReasons : ["not_for_me"];
+    const passedCard = pendingPassCard;
     setPendingPassCard(null);
     setSelectedPassReasons([]);
+
+    // Hard "Wrong Category" Block: permanently exclude this category for the session
+    // and purge any queued cards of that category immediately from the deck
+    if (passedCard && reasons.includes("wrong_category")) {
+      const cat = passedCard.category.trim().toLowerCase();
+      const isBlazer = /\bblazer\b/i.test(passedCard.name);
+      const toBlock = [cat, ...(isBlazer ? ["blazers"] : [])].filter(Boolean);
+      blockedCategoriesRef.current = Array.from(
+        new Set([...blockedCategoriesRef.current, ...toBlock])
+      );
+      setDeck((prev) =>
+        prev.filter((p) => {
+          if (p.id === passedCard.id) return true; // commitSwipe pops it after animation
+          const pCat = p.category.trim().toLowerCase();
+          const pBlazer = /\bblazer\b/i.test(p.name);
+          if (toBlock.includes(pCat)) return false;
+          if (toBlock.includes("blazers") && pBlazer) return false;
+          return true;
+        })
+      );
+    }
+
     void commitSwipe("pass", undefined, reasons);
-  }, [commitSwipe, selectedPassReasons]);
+  }, [commitSwipe, pendingPassCard, selectedPassReasons]);
 
   // Endless feed ("Instagram Reels" feel, capped at 60 items/day): automatically prefetch
   // the next page of 10 in the background as the user nears the end of the stack (<= 4 left).
@@ -887,6 +911,7 @@ export default function DiscoveryApp({
             batchOffset: nextPage,
             pageToken: currentToken,
             excludeIds: excludeAll,
+            blockedCategories: blockedCategoriesRef.current,
             forceLiveSearch: true,
             broadenColors: colorsBroadened,
           }),
@@ -1111,6 +1136,7 @@ export default function DiscoveryApp({
 
   const clearStylistFilter = async () => {
     setActiveFilters(null);
+    setStylistQuery("");
     setStylistError(null);
     setNotice(null);
     setStatusText("SWIPE TO TEACH IT");
@@ -1400,8 +1426,8 @@ export default function DiscoveryApp({
         <input
           type="search"
           className="stylist-input"
-          aria-label="Ask AI stylist"
-          placeholder='Ask stylist: "black pants under $200"'
+          aria-label="Ask AI shopping agent"
+          placeholder='Ask agent: "wedding guest dress in winter under $50"'
           value={stylistQuery}
           onChange={(e) => setStylistQuery(e.target.value)}
         />
@@ -1493,14 +1519,35 @@ export default function DiscoveryApp({
       )}
 
       {activeFilters && !lookSession && (
-        <div className="filter-banner" role="status">
-          <span>FILTER: {activeFilterSummary}</span>
+        <div
+          className="filter-banner"
+          role="status"
+          style={{
+            background: "var(--ink, #12151c)",
+            color: "#ffffff",
+            padding: "8px 12px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+          }}
+        >
+          <span style={{ fontWeight: 700, fontSize: 11.5, letterSpacing: "0.03em" }}>
+            Mission Mode: {activeFilters.rawQuery || activeFilterSummary}
+          </span>
           <button
             type="button"
             className="filter-clear-btn"
             onClick={clearStylistFilter}
+            aria-label="Exit Mission Mode and return to general feed"
+            style={{
+              color: "#ffffff",
+              borderColor: "rgba(255,255,255,0.45)",
+              fontWeight: 700,
+              padding: "2px 8px",
+            }}
           >
-            CLEAR
+            ×
           </button>
         </div>
       )}

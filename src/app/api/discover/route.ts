@@ -79,6 +79,7 @@ export async function POST(request: Request) {
 
   const body = (await request.json().catch(() => ({}))) as {
     excludeIds?: unknown;
+    blockedCategories?: unknown;
     batchOffset?: unknown;
     page?: unknown;
     offset?: unknown;
@@ -89,6 +90,9 @@ export async function POST(request: Request) {
 
   const excludeIds = Array.isArray(body.excludeIds)
     ? body.excludeIds.map(String).filter(Boolean).slice(0, 1000)
+    : [];
+  const blockedCategories = Array.isArray(body.blockedCategories)
+    ? body.blockedCategories.map(String).filter(Boolean).slice(0, 30)
     : [];
   const rawPage = body.page ?? body.offset ?? body.batchOffset;
   const page =
@@ -105,6 +109,7 @@ export async function POST(request: Request) {
   const result = await buildDiscoverDeck({
     userId: user.id,
     excludeIds,
+    blockedCategories,
     batchOffset: page,
     page,
     pageToken,

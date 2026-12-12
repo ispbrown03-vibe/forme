@@ -31,6 +31,7 @@ export type SearchParams = {
   batchOffset?: number;
   page?: number;
   pageToken?: string | null;
+  queryOverride?: string;
   styleTags?: string[];
   sizes?: string[];
   maxPriceCents?: number | null;

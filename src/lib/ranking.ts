@@ -1,4 +1,5 @@
 import { isUnsizedAccessory } from "./live-discovery";
+import { isBlockedBySeasonHardFilter } from "./products/apparel-filter";
 import { resolveRetailerSizeMatch } from "./size-charts";
 import type { Product, StylistFilters, SwipeDecision } from "./types";
 
@@ -386,71 +387,60 @@ export function buildPassPenalties(
 }
 
 /**
- * Anti-Variation Diversity & Brand Interleaving:
- * In any batch of `batchSize` (default 10) items:
- * - Maximum 2 items from the same brand
- * - Maximum 2 items from the same specific category (e.g. blazers, dresses, knitwear)
- * - Never more than 2 items from the exact same brand in a row
+ * Strict Brand Rotation & Anti-Clumping (Max 2 per Brand, Round-Robin):
+ * Groups candidates by brand and rotates through brands round-robin
+ * (e.g. Aritzia -> Alo -> Lululemon -> Aritzia -> Alo -> Lululemon)
+ * while enforcing a strict maximum of 2 items from any single brand
+ * and maximum 2 items per specific category in any batch of `batchSize` (10).
  */
 export function enforceBatchDiversity<T extends { brand: string; category: string; name?: string }>(
   items: T[],
   batchSize = 10
 ): T[] {
-  const pool = [...items];
+  // Group items by brand preserving their ranked order within each brand
+  const brandQueues = new Map<string, T[]>();
+  const brandOrder: string[] = [];
+  for (const item of items) {
+    const b = item.brand.trim().toLowerCase();
+    if (!brandQueues.has(b)) {
+      brandQueues.set(b, []);
+      brandOrder.push(b);
+    }
+    brandQueues.get(b)!.push(item);
+  }
+
   const out: T[] = [];
   const brandCounts = new Map<string, number>();
   const catCounts = new Map<string, number>();
 
-  while (pool.length > 0 && out.length < batchSize) {
-    const n = out.length;
-    const prevBrand = n >= 1 ? out[n - 1].brand.trim().toLowerCase() : null;
-    const prev2Brand = n >= 2 ? out[n - 2].brand.trim().toLowerCase() : null;
-    const prevCat = n >= 1 ? specificCategoryKey(out[n - 1]) : null;
+  // Round-robin across brands: round 1 takes 1st item from each brand, round 2 takes 2nd item (strict max 2 per brand)
+  for (let round = 0; round < 2 && out.length < batchSize; round += 1) {
+    for (const b of brandOrder) {
+      if (out.length >= batchSize) break;
+      if ((brandCounts.get(b) ?? 0) >= 2) continue;
+      const queue = brandQueues.get(b)!;
+      if (queue.length === 0) continue;
 
-    // Pass 1: strict max 2 per brand AND max 2 per category AND avoid back-to-back same brand/cat
-    let chosenIdx = pool.findIndex((c) => {
-      const b = c.brand.trim().toLowerCase();
-      const cat = specificCategoryKey(c);
-      if ((brandCounts.get(b) ?? 0) >= 2) return false;
-      if ((catCounts.get(cat) ?? 0) >= 2) return false;
-      if (prevBrand && b === prevBrand) return false;
-      if (prevCat && cat === prevCat) return false;
-      return true;
-    });
-
-    // Pass 2: strict max 2 per brand AND max 2 per category (allow adjacent if needed, never 3-in-a-row)
-    if (chosenIdx === -1) {
-      chosenIdx = pool.findIndex((c) => {
-        const b = c.brand.trim().toLowerCase();
+      const prevCat = out.length > 0 ? specificCategoryKey(out[out.length - 1]) : null;
+      // Prefer an item in this brand's queue that respects category cap (<2) and differs from prevCat
+      let idx = queue.findIndex((c) => {
         const cat = specificCategoryKey(c);
-        if ((brandCounts.get(b) ?? 0) >= 2) return false;
-        if ((catCounts.get(cat) ?? 0) >= 2) return false;
-        if (prevBrand && prev2Brand && prevBrand === prev2Brand && b === prevBrand) return false;
-        return true;
+        return (catCounts.get(cat) ?? 0) < 2 && cat !== prevCat;
       });
+      if (idx === -1) {
+        idx = queue.findIndex((c) => (catCounts.get(specificCategoryKey(c)) ?? 0) < 2);
+      }
+      if (idx === -1) {
+        // Only relax category cap on round 2 if needed to avoid starving brand diversity
+        idx = 0;
+      }
+
+      const picked = queue.splice(idx, 1)[0];
+      const cat = specificCategoryKey(picked);
+      brandCounts.set(b, (brandCounts.get(b) ?? 0) + 1);
+      catCounts.set(cat, (catCounts.get(cat) ?? 0) + 1);
+      out.push(picked);
     }
-
-    // Pass 3: relax category cap only if needed to fill remaining slots, still keep brand <= 2
-    if (chosenIdx === -1) {
-      chosenIdx = pool.findIndex((c) => {
-        const b = c.brand.trim().toLowerCase();
-        return (brandCounts.get(b) ?? 0) < 2;
-      });
-    }
-
-    // Pass 4: avoid 3 in a row from the same brand
-    if (chosenIdx === -1 && prevBrand && prev2Brand && prevBrand === prev2Brand) {
-      chosenIdx = pool.findIndex((c) => c.brand.trim().toLowerCase() !== prevBrand);
-    }
-
-    if (chosenIdx === -1) chosenIdx = 0;
-
-    const picked = pool.splice(chosenIdx, 1)[0];
-    const b = picked.brand.trim().toLowerCase();
-    const cat = specificCategoryKey(picked);
-    brandCounts.set(b, (brandCounts.get(b) ?? 0) + 1);
-    catCounts.set(cat, (catCounts.get(cat) ?? 0) + 1);
-    out.push(picked);
   }
 
   return out;
@@ -745,6 +735,33 @@ const SEASON_SIGNALS: Record<
   },
 };
 
+export function extractBlockedCategories(
+  swipes: SwipeDecision[],
+  productsById: Map<string, Product>,
+  extraBlocked?: string[]
+): Set<string> {
+  const blocked = new Set<string>(
+    (extraBlocked || []).map((c) => c.trim().toLowerCase()).filter(Boolean)
+  );
+  for (const s of swipes) {
+    if (s.decision !== "pass") continue;
+    const reasons =
+      Array.isArray(s.passReasons) && s.passReasons.length > 0
+        ? s.passReasons
+        : typeof s.passReason === "string" && s.passReason.trim()
+          ? s.passReason.split(",").map((r) => r.trim())
+          : [];
+    if (!reasons.includes("wrong_category")) continue;
+    const prod = productsById.get(s.productId);
+    if (!prod) continue;
+    const specCat = specificCategoryKey(prod);
+    const baseCat = prod.category.trim().toLowerCase();
+    if (specCat) blocked.add(specCat);
+    if (baseCat) blocked.add(baseCat);
+  }
+  return blocked;
+}
+
 export function rankUnseenProducts(params: {
   products: Product[];
   swipes: SwipeDecision[];
@@ -761,6 +778,7 @@ export function rankUnseenProducts(params: {
   preferredColors?: string[];
   preferFastDelivery?: boolean;
   activeSeason?: "winter" | "spring" | "summer" | "fall";
+  blockedCategories?: string[];
   excludeIds?: Set<string>;
   limit?: number;
 }): RankedProduct[] {
@@ -780,6 +798,7 @@ export function rankUnseenProducts(params: {
     preferredColors = [],
     preferFastDelivery = false,
     activeSeason,
+    blockedCategories = [],
     excludeIds,
     limit,
   } = params;
@@ -804,6 +823,9 @@ export function rankUnseenProducts(params: {
   });
 
   const seenIds = new Set(swipes.map((s) => s.productId));
+  const blockedCatSet = filters
+    ? new Set<string>()
+    : extractBlockedCategories(swipes, productsById, blockedCategories);
   const vibeDecay = computeVibeDecay(swipes.length);
   const affinities = buildTagAffinities(boardTags, swipes, productsById);
   const passPenalties = buildPassPenalties(swipes, productsById);
@@ -835,6 +857,18 @@ export function rankUnseenProducts(params: {
     // Keep dresses out only when explicitly disabled
     if (!includeDresses && p.category.toLowerCase() === "dresses") {
       return false;
+    }
+    // Strict Winter Hard Filter: remove dresses, shorts, sandals unless wool/knit/cashmere/heavy/winter
+    if (!filters && isBlockedBySeasonHardFilter(p, activeSeason)) {
+      return false;
+    }
+    // Hard "Wrong Category" Block: permanently exclude blocked categories for the session
+    if (!filters && blockedCatSet.size > 0) {
+      const specCat = specificCategoryKey(p);
+      const baseCat = p.category.trim().toLowerCase();
+      if (blockedCatSet.has(specCat) || blockedCatSet.has(baseCat)) {
+        return false;
+      }
     }
     // Exclude standalone summer tanks/shorts in Fall & Winter on default Discover
     if (!filters && isExcludedForSeason(p, activeSeason)) {
@@ -942,9 +976,8 @@ export function rankUnseenProducts(params: {
       }
     }
 
-    // Modest favorite-brand boost (+0.35 max) so favorite brands lift matches without dominating
-    const brandAff = affinities[`brand:${product.brand.trim().toLowerCase()}`] ?? 0;
-    const modestBrandBoost = Math.max(-0.35, Math.min(0.35, brandAff * 0.15));
+    // NO brand boost (prevents brand clumping; variety is enforced via round-robin rotation)
+    const modestBrandBoost = 0;
 
     // Nuanced attribute-level pass penalties + aggressive +100 positive reinforcement on LIKES
     const prodColor = product.color.trim().toLowerCase();

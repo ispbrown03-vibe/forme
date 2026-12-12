@@ -192,6 +192,9 @@ const CATEGORY_ROTATION = [
 ];
 
 function buildSearchQuery(params: SearchParams): string {
+  if (params.queryOverride && params.queryOverride.trim()) {
+    return params.queryOverride.trim();
+  }
   const offset = params.page ?? params.batchOffset ?? 0;
 
   // Identify categories explicitly rejected via "wrong_category" so we don't query them
